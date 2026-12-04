@@ -1,0 +1,732 @@
+import { create } from 'zustand'
+import { makeItem, uid, layoutAsPhotographed, catalogByType, limitsFor, offsetItems, houseItems } from './catalog.js'
+import {
+  snapPosition, canPlace, clampToRoom, surfaceBelow, ridersOf, findFreeSpot, suggestDining, suggestBanquette,
+  chairSlots, chairsAt, normDeg, aabb, inBounds, collides, pathClear,
+} from './geometry.js'
+import { buildSpace, insideSpace, defaultHouse, KITCHEN_ORIGIN, roomAt, turnBlock, legacyKitchen, wallPieces, sideLine } from './house.js'
+
+const LS_STATE = 'kd:v9:state'
+const LS_DESIGNS = 'kd:v9:designs'
+const LS_OLD_STATE = 'kd:v2:state'
+const LS_OLD_DESIGNS = 'kd:v2:designs'
+const MAX_HISTORY = 120
+const MAX_VERSIONS = 15
+
+export const LIGHT_PRESETS = {
+  daylight: { name: 'Natural daylight', sun: 1, ambient: 0.75, fixtures: false, fixturePower: 1, temp: 4000, underCabinet: false, sky: '#dfe9f2' },
+  warm: { name: 'Warm evening', sun: 0.05, ambient: 0.28, fixtures: true, fixturePower: 1.1, temp: 2700, underCabinet: true, sky: '#1d2130' },
+  cool: { name: 'Cool white', sun: 0.35, ambient: 0.55, fixtures: true, fixturePower: 1, temp: 5000, underCabinet: true, sky: '#c9d3dc' },
+  night: { name: 'Night, accents only', sun: 0, ambient: 0.12, fixtures: false, fixturePower: 1, temp: 2700, underCabinet: true, sky: '#0d0f16' },
+}
+
+// ---------- views: the rooms currently shown and edited together ----------
+const spaceCache = new WeakMap()
+function spaceFor(house, ids) {
+  let m = spaceCache.get(house.rooms)
+  if (!m) { m = new Map(); spaceCache.set(house.rooms, m) }
+  const key = ids.join(',')
+  if (!m.has(key)) m.set(key, buildSpace(house, ids))
+  return m.get(key)
+}
+export function cleanIds(house, ids) {
+  const use = house.rooms.filter((r) => (ids || []).includes(r.id)).map((r) => r.id)
+  return use.length ? use : [house.rooms.find((r) => r.type === 'kitchen')?.id || house.rooms[0].id]
+}
+const viewCache = new WeakMap()
+/** The design as seen through a set of rooms: design.room is that space and items are the ones inside it. */
+export function viewOf(design, ids) {
+  const use = cleanIds(design.house, ids)
+  const key = use.join(',')
+  let m = viewCache.get(design)
+  if (!m) { m = new Map(); viewCache.set(design, m) }
+  let v = m.get(key)
+  if (v) return v
+  const space = spaceFor(design.house, use)
+  v = { ...design, room: space, items: design.items.filter((it) => insideSpace(space, it.x, it.y, 1)), full: design }
+  m.set(key, v)
+  return v
+}
+const VW = (s) => viewOf(s.design, s.ui.viewRooms)
+/** Replace the in-view items of a design with a new list (e.g. a suggested layout). */
+const mergeView = (design, view, items) => {
+  const inView = new Set(view.items.map((i) => i.id))
+  return [...design.items.filter((i) => !inView.has(i.id)), ...items]
+}
+
+function blankDesign(name, items, house = defaultHouse()) {
+  return {
+    id: uid(), name,
+    house,
+    countertop: { material: 'laminate-charcoal', thickness: 1.5, edge: 'square', surface: 'honed' },
+    lighting: { preset: 'daylight', ...LIGHT_PRESETS.daylight },
+    items,
+  }
+}
+
+const photoItems = (house) => [...offsetItems(legacyKitchen({ w: 144, d: 120 }, layoutAsPhotographed()).items, KITCHEN_ORIGIN), ...houseItems(house)]
+
+function seedDesigns() {
+  const house = defaultHouse()
+  const a = blankDesign('Layout A — current kitchen', photoItems(house), house)
+  const va = viewOf(a, ['kitchen'])
+  const bq = suggestBanquette(va)
+  const b = blankDesign('Layout B — banquette for six', bq ? mergeView(a, va, bq.items) : a.items, structuredClone(house))
+  const rd = suggestDining(va)
+  const c = blankDesign('Layout C — freestanding table for six', rd ? mergeView(a, va, rd.items) : a.items, structuredClone(house))
+  const now = Date.now()
+  return [a, b, c].map((d, i) => ({ id: d.id, name: d.name, updatedAt: now - i, data: structuredClone(d), versions: [] }))
+}
+
+/** A one-room kitchen design (v2) becomes a whole-house design: the old room is the kitchen. */
+export function migrateDesign(d) {
+  if (!d || d.house) return d
+  const house = defaultHouse()
+  const k = house.rooms[0]
+  const r = d.room || {}
+  Object.assign(k, {
+    h: r.h ?? k.h, floor: r.floor ?? k.floor, wallColor: r.wallColor ?? k.wallColor,
+    ceilingColor: r.ceilingColor ?? k.ceilingColor, trimColor: r.trimColor ?? k.trimColor, backsplash: r.backsplash ?? k.backsplash,
+    backsplashTop: r.backsplashTop ?? k.backsplashTop,
+  })
+  // the kitchen-only version drew the window wall at the top; in the house it is the west wall, so turn it
+  const ops = (r.openings || []).map((o) => ({ ...o, side: o.side || o.wall }))
+  for (const side of ['N', 'E', 'S', 'W']) {
+    if (r.walls?.[side] === 'open') ops.push({ id: 'open' + side, side, type: 'open', pos: 0, width: side === 'N' || side === 'S' ? (r.w ?? 144) : (r.d ?? 120), height: 80, sill: 0 })
+  }
+  const turned = legacyKitchen({ w: r.w ?? 144, d: r.d ?? 120, openings: r.openings ? ops : null, backsplashWalls: r.backsplashWalls }, d.items || [])
+  Object.assign(k, { w: turned.room.w, d: turned.room.d, backsplashWalls: turned.room.backsplashWalls })
+  if (r.openings) k.openings = turned.room.openings
+  const { room, ...rest } = d
+  void room
+  return { ...rest, house, items: [...offsetItems(turned.items, KITCHEN_ORIGIN), ...houseItems(house)] }
+}
+
+function load() {
+  try {
+    const designs = JSON.parse(localStorage.getItem(LS_DESIGNS) || 'null')
+    const state = JSON.parse(localStorage.getItem(LS_STATE) || 'null')
+    if (designs && designs.length && state?.design?.house) return { designs, design: state.design, ui: state.ui || {} }
+  } catch (e) { console.warn('Could not read saved designs', e) }
+  // bring forward designs saved by the kitchen-only version
+  try {
+    const old = JSON.parse(localStorage.getItem(LS_OLD_DESIGNS) || 'null')
+    const oldState = JSON.parse(localStorage.getItem(LS_OLD_STATE) || 'null')
+    if (old && old.length) {
+      const designs = old.map((e) => ({ ...e, data: migrateDesign(e.data), versions: (e.versions || []).map((v) => ({ ...v, data: migrateDesign(v.data) })) }))
+      const design = oldState?.design ? migrateDesign(oldState.design) : structuredClone(designs[0].data)
+      const { wallVis, ...ui } = oldState?.ui || {}
+      void wallVis
+      return { designs, design, ui }
+    }
+  } catch (e) { console.warn('Could not migrate older designs', e) }
+  const designs = seedDesigns()
+  return { designs, design: structuredClone(designs[1].data), ui: {} }
+}
+
+const initial = load()
+
+const DEFAULT_UI = {
+  units: 'imperial',
+  snapGrid: true, gridSize: 1, snapWalls: true, snapObjects: true,
+  collisionMode: 'block', // 'block' | 'warn'
+  quality: 'realistic', // 'basic' | 'realistic' | 'presentation'
+  layout: 'split', // 'split' | '3d' | '2d'
+  camera: 'persp', // 'persp' | 'ortho'
+  tool: 'select', // 'select' | 'translate' | 'rotate' | 'scale' | 'measure'
+  walk: false,
+  autoHideWalls: true,
+  wallMode: 'auto', // 'auto' (cut away walls facing the camera) | 'all' | 'low' | 'none'
+  viewRooms: ['kitchen'],
+  activeRoom: null,
+  showCeiling: false,
+  show: { dims: true, zones: true, walkable: false, labels: true, grid: true },
+  hiddenKinds: {},
+  advancedUnlock: false,
+  leftTab: 'library',
+  libCat: 'cabinets',
+}
+
+export const useStore = create((set, get) => ({
+  design: initial.design,
+  designs: initial.designs,
+  ui: { ...DEFAULT_UI, ...initial.ui, walk: false, tool: 'select' },
+  selection: [],
+  wall: null, // selected wall: { pid, at } (piece id from wallPieces, and where along it it was clicked)
+  hover: null,
+  past: [],
+  future: [],
+  pending: null,
+  clipboard: [],
+  guides: [],
+  dirty: false,
+  toast: null,
+  view: { preset: 'iso', nonce: 0 },
+  modal: null, // 'designs' | 'compare' | 'rooms' | null
+  measure: null,
+
+  // ---------- helpers ----------
+  setUI: (patch) => set((s) => ({ ui: { ...s.ui, ...(typeof patch === 'function' ? patch(s.ui) : patch) } })),
+  setShow: (k, v) => set((s) => ({ ui: { ...s.ui, show: { ...s.ui.show, [k]: v } } })),
+  setView: (preset) => set((s) => ({ view: { preset, nonce: s.view.nonce + 1 } })),
+  setModal: (modal) => set({ modal }),
+  setHover: (id) => { if (get().hover !== id) set({ hover: id }) },
+  setMeasure: (measure) => set({ measure }),
+  notify: (msg, level = 'info') => {
+    const id = Date.now()
+    set({ toast: { msg, level, id } })
+    setTimeout(() => { if (get().toast?.id === id) set({ toast: null }) }, 4200)
+  },
+
+  // ---------- history ----------
+  /** Remember the current design; it's pushed to the undo stack on the first real change. */
+  begin: () => set((s) => ({ pending: s.pending || s.design })),
+  end: () => set({ pending: null, guides: [] }),
+  _apply: (design) => set((s) => {
+    if (design === s.design) return {}
+    return { design, past: [...s.past, s.pending || s.design].slice(-MAX_HISTORY), future: [], pending: null, dirty: true }
+  }),
+  /** Change without adding a new undo step (used while dragging, after begin()). */
+  _live: (design) => set((s) => (s.pending
+    ? { design, past: [...s.past, s.pending].slice(-MAX_HISTORY), future: [], pending: null, dirty: true }
+    : { design, dirty: true })),
+  undo: () => set((s) => {
+    if (!s.past.length) return {}
+    const prev = s.past[s.past.length - 1]
+    const ids = new Set(prev.items.map((i) => i.id))
+    return { design: prev, past: s.past.slice(0, -1), future: [s.design, ...s.future], selection: s.selection.filter((id) => ids.has(id)), dirty: true }
+  }),
+  redo: () => set((s) => {
+    if (!s.future.length) return {}
+    const next = s.future[0]
+    const ids = new Set(next.items.map((i) => i.id))
+    return { design: next, future: s.future.slice(1), past: [...s.past, s.design], selection: s.selection.filter((id) => ids.has(id)), dirty: true }
+  }),
+
+  // ---------- selection ----------
+  select: (id, additive = false, single = false) => set((s) => {
+    if (!id) return { selection: [], wall: null }
+    const it = s.design.items.find((i) => i.id === id)
+    if (!it) return {}
+    const group = it.groupId && !single ? s.design.items.filter((i) => i.groupId === it.groupId).map((i) => i.id) : [id]
+    if (additive) {
+      const has = s.selection.includes(id)
+      return { selection: has ? s.selection.filter((x) => !group.includes(x)) : [...new Set([...s.selection, ...group])] }
+    }
+    return { selection: group, wall: null }
+  }),
+  selectMany: (ids) => set({ selection: ids, wall: null }),
+  clearSelection: () => set({ selection: [], wall: null }),
+  selectWall: (pid, at) => set({ wall: pid ? { pid, at } : null, selection: [] }),
+
+  // ---------- item edits ----------
+  /** Patch items. live=true → no extra undo step (caller used begin()). Returns false if blocked. */
+  patchItems: (ids, patch, { live = false, force = false } = {}) => {
+    const s = get()
+    const idset = new Set(ids)
+    const next = s.design.items.map((it) => {
+      if (!idset.has(it.id)) return it
+      const p = typeof patch === 'function' ? patch(it) : patch
+      if (!p) return it
+      const { props, ...rest } = p
+      return { ...it, ...rest, props: props ? { ...it.props, ...props } : it.props }
+    })
+    const design = { ...s.design, items: next }
+    const v = VW(s), v2 = { ...v, items: next }
+    if (!force && s.ui.collisionMode === 'block') {
+      const moved = next.filter((it, i) => idset.has(it.id) && it !== s.design.items[i])
+      const geomChanged = moved.some((m) => {
+        const o = s.design.items.find((x) => x.id === m.id)
+        return o.x !== m.x || o.y !== m.y || o.z !== m.z || o.w !== m.w || o.d !== m.d || o.h !== m.h || o.rot !== m.rot
+      })
+      if (geomChanged) {
+        const others = next.filter((it) => !idset.has(it.id) && !it.hidden)
+        const wasOk = canPlace(s.design.items.filter((it) => idset.has(it.id)), others, v)
+        if (wasOk && !canPlace(moved, others, v2)) return false
+      }
+    }
+    if (live) get()._live(design); else get()._apply(design)
+    return true
+  },
+  patchProps: (ids, props) => get().patchItems(ids, { props }, { force: true }),
+
+  // ---------- rooms ----------
+  /** The room the finish / room panels edit: the chosen one if it is in view, else the first room in view. */
+  activeRoomId: () => {
+    const s = get()
+    const ids = cleanIds(s.design.house, s.ui.viewRooms)
+    return ids.includes(s.ui.activeRoom) ? s.ui.activeRoom : ids[0]
+  },
+  setViewRooms: (ids) => {
+    const s = get()
+    const use = cleanIds(s.design.house, ids)
+    const v = viewOf(s.design, use)
+    const inView = new Set(v.items.map((i) => i.id))
+    set({ ui: { ...s.ui, viewRooms: use, activeRoom: use.includes(s.ui.activeRoom) ? s.ui.activeRoom : use[0], walk: false }, selection: s.selection.filter((id) => inView.has(id)) })
+    s.setView('iso')
+  },
+  /** Edit a room. Moving a room carries everything inside it along. */
+  setRoomProps: (roomId, patch, live = false) => {
+    const s = get()
+    const d = s.design
+    const r = d.house.rooms.find((x) => x.id === roomId)
+    if (!r) return
+    const next = { ...r, ...patch }
+    let items = d.items
+    const dx = (next.x ?? r.x) - r.x, dy = (next.y ?? r.y) - r.y
+    if (dx || dy) items = items.map((it) => (it.x >= r.x - 0.5 && it.x <= r.x + r.w + 0.5 && it.y >= r.y - 0.5 && it.y <= r.y + r.d + 0.5 ? { ...it, x: it.x + dx, y: it.y + dy } : it))
+    if (patch.h != null && patch.h !== r.h) {
+      items = items.map((it) => (it.mount === 'ceiling' && it.x >= next.x && it.x <= next.x + next.w && it.y >= next.y && it.y <= next.y + next.d ? { ...it, z: patch.h - it.h } : it))
+    }
+    const nd = { ...d, house: { ...d.house, rooms: d.house.rooms.map((x) => (x.id === roomId ? next : x)) }, items }
+    if (live) s._live(nd); else s._apply(nd)
+  },
+  setRoom: (patch, roomId) => get().setRoomProps(roomId || get().activeRoomId(), patch),
+  /**
+   * Turn rooms a quarter turn (dir 1 = clockwise on the plan, -1 = counter-clockwise).
+   * Doors, windows, open sides, backsplash walls and every item inside turn with them.
+   * One room turns in place; several (or the whole floor) turn as a block. The block's
+   * top-left corner stays put so nothing jumps off the plan.
+   */
+  rotateRooms: (ids, dir = 1) => {
+    const s = get()
+    const d = s.design
+    const out = turnBlock(d.house.rooms, d.items, ids, dir)
+    if (out) s._apply({ ...d, house: { ...d.house, rooms: out.rooms }, items: out.items })
+  },
+  addRoom: () => {
+    const s = get()
+    const d = s.design
+    const maxX = Math.max(...d.house.rooms.map((r) => r.x + r.w))
+    const id = 'room' + uid().slice(-5)
+    const room = {
+      id, name: `Room ${d.house.rooms.length + 1}`, type: 'other', x: maxX + 4.5, y: 0, w: 120, d: 120, h: 96,
+      floor: 'maple', wallColor: 'pale-grey', ceilingColor: '#f4f4f2', trimColor: '#f6f5f1', backsplash: 'none', backsplashWalls: [], backsplashTop: 54,
+      openings: [{ id: uid(), side: 'W', type: 'door', pos: 40, width: 32, sill: 0, height: 80 }],
+    }
+    s._apply({ ...d, house: { ...d.house, rooms: [...d.house.rooms, room] } })
+    return id
+  },
+  removeRoom: (roomId) => {
+    const s = get()
+    const d = s.design
+    if (d.house.rooms.length < 2) return
+    const r = d.house.rooms.find((x) => x.id === roomId)
+    if (!r) return
+    const inside = (it) => it.x >= r.x && it.x <= r.x + r.w && it.y >= r.y && it.y <= r.y + r.d
+    s._apply({ ...d, house: { ...d.house, rooms: d.house.rooms.filter((x) => x.id !== roomId) }, items: d.items.filter((it) => !inside(it)) })
+    set((st) => ({ ui: { ...st.ui, viewRooms: cleanIds(st.design.house, st.ui.viewRooms) } }))
+  },
+  /** Send items to another room (it joins the view so you can see where they went). */
+  moveItemsToRoom: (ids, roomId) => {
+    const s = get()
+    const d = s.design
+    const room = d.house.rooms.find((r) => r.id === roomId)
+    if (!room) return
+    const viewIds = cleanIds(d.house, [...s.ui.viewRooms, roomId])
+    let items = d.items
+    const moved = []
+    for (const id of ids) {
+      const it = items.find((i) => i.id === id)
+      if (!it || it.locked) continue
+      const rest = items.filter((i) => i.id !== id)
+      const v = viewOf({ ...d, items: rest }, viewIds)
+      const probe = { ...it, z: it.mount === 'counter' ? 0 : it.mount === 'ceiling' ? room.h - it.h : it.z, mount: it.mount === 'counter' ? 'floor' : it.mount }
+      const spot = findFreeSpot(probe, v.items, v, { x: room.x + room.w / 2, y: room.y + room.d / 2 }, roomId)
+      const next = { ...it, x: spot.x, y: spot.y, rot: spot.rot ?? it.rot }
+      if (it.mount === 'ceiling') next.z = room.h - it.h
+      if (it.mount === 'counter') next.z = spot.z ?? surfaceBelow(next, spot.x, spot.y, rest, d)
+      items = items.map((i) => (i.id === id ? next : i))
+      moved.push(next)
+    }
+    if (!moved.length) return
+    s._apply({ ...d, items })
+    set((st) => ({ ui: { ...st.ui, viewRooms: viewIds } }))
+    s.notify(`Moved ${moved.length === 1 ? moved[0].name : moved.length + ' objects'} to ${room.name}.`, 'ok')
+  },
+  setCountertop: (patch) => get()._apply({ ...get().design, countertop: { ...get().design.countertop, ...patch } }),
+  setLighting: (patch, live = false) => {
+    const d = { ...get().design, lighting: { ...get().design.lighting, ...patch } }
+    if (live) get()._live(d); else get()._apply(d)
+  },
+  setLightPreset: (preset) => get()._apply({ ...get().design, lighting: { preset, ...LIGHT_PRESETS[preset] } }),
+  renameDesign: (name) => set((s) => ({ design: { ...s.design, name }, dirty: true })),
+
+  setOpening: (roomId, id, patch) => {
+    const r = get().design.house.rooms.find((x) => x.id === roomId)
+    if (r) get().setRoomProps(roomId, { openings: r.openings.map((o) => (o.id === id ? { ...o, ...patch } : o)) })
+  },
+  addOpening: (roomId, type) => {
+    const r = get().design.house.rooms.find((x) => x.id === roomId)
+    if (!r) return
+    const o = type === 'door'
+      ? { id: uid(), side: 'E', type: 'door', pos: Math.max(0, Math.min(40, r.d - 32)), width: 32, sill: 0, height: 80 }
+      : type === 'opening' ? { id: uid(), side: 'E', type: 'opening', pos: 0, width: Math.min(48, r.d), sill: 0, height: 84 }
+        : { id: uid(), side: 'E', type: 'window', pos: Math.max(0, Math.min(30, r.d - 36)), width: 36, sill: 40, height: 40 }
+    get().setRoomProps(roomId, { openings: [...r.openings, o] })
+  },
+  removeOpening: (roomId, id) => {
+    const r = get().design.house.rooms.find((x) => x.id === roomId)
+    if (r) get().setRoomProps(roomId, { openings: r.openings.filter((o) => o.id !== id) })
+  },
+
+  // ---------- walls ----------
+  /** The wall piece with this id (walls are rebuilt from the rooms, so a piece is found by its id). */
+  wallPiece: (pid) => wallPieces(get().design.house).find((p) => p.id === pid) || null,
+  /**
+   * Take away a stretch [a, b] of a wall (the whole wall when a/b are left out): it becomes open, like the
+   * kitchen's open side. Doors and windows inside that stretch go with it.
+   */
+  removeWall: (pid, a, b) => {
+    const s = get(), p = s.wallPiece(pid)
+    if (!p) return
+    a = Math.max(p.a, a ?? p.a); b = Math.min(p.b, b ?? p.b)
+    if (b - a < 1) return
+    const host = p.rooms[0], side = p.sides[host]
+    const rooms = s.design.house.rooms.map((r) => {
+      if (!p.rooms.includes(r.id)) return r
+      const sd = p.sides[r.id], L = sideLine(r, sd)
+      let ops = (r.openings || []).filter((o) => !(o.side === sd && o.type !== 'open' && L.s0 + o.pos >= a - 0.5 && L.s0 + o.pos + o.width <= b + 0.5))
+      if (r.id === host) ops = [...ops, { id: uid(), side, type: 'open', pos: a - L.s0, width: b - a, sill: 0, height: r.h }]
+      return { ...r, openings: ops }
+    })
+    s._apply({ ...s.design, house: { ...s.design.house, rooms } })
+  },
+  /** Put back the wall over [a, b] of a piece (the whole piece when left out): open stretches there are cut away. */
+  restoreWall: (pid, a, b) => {
+    const s = get(), p = s.wallPiece(pid)
+    if (!p) return
+    a = Math.max(p.a, a ?? p.a); b = Math.min(p.b, b ?? p.b)
+    const rooms = s.design.house.rooms.map((r) => {
+      if (!p.rooms.includes(r.id)) return r
+      const sd = p.sides[r.id], L = sideLine(r, sd)
+      const ops = []
+      for (const o of r.openings || []) {
+        const oa = L.s0 + o.pos, ob = oa + o.width
+        if (o.side !== sd || o.type !== 'open' || ob <= a + 0.5 || oa >= b - 0.5) { ops.push(o); continue }
+        if (a - oa >= 1) ops.push({ ...o, width: a - oa })
+        if (ob - b >= 1) ops.push({ ...o, id: uid(), pos: b - L.s0, width: ob - b })
+      }
+      return { ...r, openings: ops }
+    })
+    s._apply({ ...s.design, house: { ...s.design.house, rooms } })
+  },
+  /** Add a window, door or doorway centred where the wall was clicked (on the side of the room in view). */
+  addWallOpening: (pid, type, at) => {
+    const s = get(), p = s.wallPiece(pid)
+    if (!p) return
+    const ids = s.ui.viewRooms
+    const rid = p.rooms.find((id) => ids.includes(id)) || p.rooms[0]
+    const r = s.design.house.rooms.find((x) => x.id === rid), sd = p.sides[rid], L = sideLine(r, sd)
+    const spec = type === 'door' ? { width: 32, sill: 0, height: 80 } : type === 'opening' ? { width: 36, sill: 0, height: 84 } : { width: 36, sill: 40, height: 40 }
+    const width = Math.min(spec.width, p.b - p.a)
+    const c = Math.max(p.a + width / 2, Math.min(p.b - width / 2, at ?? (p.a + p.b) / 2))
+    const o = { id: uid(), side: sd, type, pos: Math.round((c - width / 2 - L.s0) * 2) / 2, ...spec, width }
+    s.setRoomProps(rid, { openings: [...(r.openings || []), o] })
+    return o.id
+  },
+  /** Paint one face of a wall (the face looking into this room); null goes back to the room's wall colour. */
+  setWallFaceColor: (roomId, side, color) => {
+    const r = get().design.house.rooms.find((x) => x.id === roomId)
+    if (!r) return
+    const sideColors = { ...(r.sideColors || {}) }
+    if (color) sideColors[side] = color; else delete sideColors[side]
+    get().setRoomProps(roomId, { sideColors })
+  },
+
+  addItem: (type, over = {}, near = null) => {
+    const s = get()
+    const v = VW(s)
+    const rid = near ? roomAt(s.design.house, near.x, near.y)?.id : s.activeRoomId()
+    const room = s.design.house.rooms.find((r) => r.id === rid) || v.room.rooms[0]
+    const it = makeItem(type, over, room.h)
+    if (over.x == null || near) {
+      const spot = findFreeSpot(it, v.items, v, near, near ? null : room.id)
+      it.x = spot.x; it.y = spot.y
+      if (spot.z != null) it.z = spot.z
+      if (spot.rot != null) it.rot = spot.rot
+      if (spot.crowded) s.notify(`${it.name} was added, but there is no free spot — it overlaps something. Move it or free up space.`, 'warn')
+    }
+    s._apply({ ...s.design, items: [...s.design.items, it] })
+    set({ selection: [it.id] })
+    return it.id
+  },
+  /** Add a table with six chairs arranged around it. */
+  addDiningSet: (tableType, chairType = 'chair-windsor') => {
+    const s = get()
+    const table = makeItem(tableType)
+    const v = VW(s)
+    const spot = findFreeSpot({ ...table, w: table.w + 26, d: table.d + 26 }, v.items, v, null, s.activeRoomId())
+    table.x = spot.x; table.y = spot.y
+    const proto = makeItem(chairType)
+    const chairs = chairSlots(table, 6, proto, 'ends').map((p) => makeItem(chairType, p))
+    s._apply({ ...s.design, items: [...s.design.items, table, ...chairs] })
+    set({ selection: [table.id] })
+  },
+  arrangeChairs: (tableId, mode = 'ends', n = 6) => {
+    const s = get()
+    const table = s.design.items.find((i) => i.id === tableId)
+    if (!table) return
+    const all = VW(s).items.filter((i) => i.kind === 'chair' && (i.props.seats || 1) === 1 && !i.locked)
+    const near = chairsAt(table, all)
+    const pool = [...near, ...all.filter((c) => !near.includes(c))]
+    const proto = pool[0] || makeItem('chair-windsor')
+    const slots = chairSlots(table, n, proto, mode)
+    const used = new Map()
+    const extra = []
+    slots.forEach((p, i) => { if (pool[i]) used.set(pool[i].id, p); else extra.push(makeItem(proto.type, { ...p, w: proto.w, d: proto.d, h: proto.h, props: proto.props })) })
+    const items = [...s.design.items.map((it) => (used.has(it.id) ? { ...it, ...used.get(it.id) } : it)), ...extra]
+    s._apply({ ...s.design, items })
+  },
+  applySuggestion: (kind = 'free') => {
+    const s = get()
+    const v = VW(s)
+    const res = kind === 'banquette' ? suggestBanquette(v) : suggestDining(v)
+    if (!res) { s.notify('No six-seat arrangement fits around the current cabinets and appliances. Try freeing floor space, slimmer chairs, the banquette option, or add the living room to the view.', 'warn'); return false }
+    s._apply({ ...s.design, items: mergeView(s.design, v, res.items) })
+    set({ selection: [res.tableId] })
+    s.notify(`${res.note} ${res.errors ? `${res.errors} problem(s) remain.` : res.warns ? `${res.warns} tight spot(s) flagged in Space check.` : 'All checks pass.'}`, res.errors ? 'warn' : 'ok')
+    return true
+  },
+
+  removeSelected: () => {
+    const s = get()
+    const sel = new Set(s.selection)
+    const blocked = s.design.items.filter((i) => sel.has(i.id) && i.locked)
+    const items = s.design.items.filter((i) => !sel.has(i.id) || i.locked)
+    if (blocked.length) s.notify(`${blocked.map((b) => b.name).join(', ')} ${blocked.length > 1 ? 'are' : 'is'} locked and was not deleted.`, 'warn')
+    if (items.length === s.design.items.length) return
+    s._apply({ ...s.design, items })
+    set({ selection: blocked.map((b) => b.id) })
+  },
+  _cloneInto: (sources, offset) => {
+    const s = get()
+    const gmap = new Map()
+    const made = []
+    let placed = [...s.design.items]
+    for (const src of sources) {
+      const copy = { ...structuredClone(src), id: uid(), locked: false, fixed: false, name: src.name.replace(/ copy$/, '') + ' copy' }
+      if (src.groupId) { if (!gmap.has(src.groupId)) gmap.set(src.groupId, uid()); copy.groupId = gmap.get(src.groupId) }
+      const v = VW(s)
+      const spot = findFreeSpot(copy, placed.filter((p) => v.items.includes(p) || made.includes(p)), v, { x: src.x + offset, y: src.y + offset })
+      copy.x = spot.x; copy.y = spot.y
+      if (copy.mount === 'counter' && spot.z != null) copy.z = spot.z
+      made.push(copy); placed.push(copy)
+    }
+    s._apply({ ...s.design, items: placed })
+    set({ selection: made.map((m) => m.id) })
+  },
+  duplicateSelected: () => {
+    const s = get()
+    const src = s.design.items.filter((i) => s.selection.includes(i.id))
+    if (src.length) s._cloneInto(src, 6)
+  },
+  copy: () => set((s) => ({ clipboard: structuredClone(s.design.items.filter((i) => s.selection.includes(i.id))) })),
+  paste: () => { const s = get(); if (s.clipboard.length) s._cloneInto(s.clipboard, 9) },
+  group: () => {
+    const s = get()
+    if (s.selection.length < 2) return
+    const g = uid()
+    s._apply({ ...s.design, items: s.design.items.map((i) => (s.selection.includes(i.id) ? { ...i, groupId: g } : i)) })
+    s.notify(`Grouped ${s.selection.length} objects. Alt-click selects a single member.`)
+  },
+  ungroup: () => {
+    const s = get()
+    s._apply({ ...s.design, items: s.design.items.map((i) => (s.selection.includes(i.id) ? { ...i, groupId: null } : i)) })
+  },
+  rotateSelected: (delta) => {
+    const s = get()
+    const ids = s.selection.filter((id) => !s.design.items.find((i) => i.id === id)?.locked)
+    if (!ids.length) return
+    const ok = s.patchItems(ids, (it) => {
+      const next = { ...it, rot: normDeg(it.rot + delta) }
+      const [x, y] = clampToRoom(next, it.x, it.y, VW(s).room)
+      return { rot: next.rot, x, y }
+    })
+    if (!ok) s.notify('Not enough room to rotate here — it would hit something.', 'warn')
+  },
+  nudgeSelected: (dx, dy) => {
+    const s = get()
+    const ids = s.selection.filter((id) => !s.design.items.find((i) => i.id === id)?.locked)
+    if (!ids.length) return
+    const space = VW(s).room
+    s.patchItems(ids, (it) => { const [x, y] = clampToRoom(it, it.x + dx, it.y + dy, space); return { x, y } })
+  },
+  toggleExtend: (id) => {
+    const s = get()
+    const t = s.design.items.find((i) => i.id === id)
+    if (!t?.props.extendable) return
+    const ext = !t.props.extended
+    const ok = s.patchItems([id], { w: t.w + (ext ? t.props.leaf : -t.props.leaf), props: { extended: ext } })
+    if (!ok) s.notify('No room to extend the table here.', 'warn')
+  },
+
+  // ---------- dragging (shared by the 2D plan and the 3D view) ----------
+  dragStart: (primaryId) => {
+    const s = get()
+    let ids = s.selection.includes(primaryId) ? s.selection : [primaryId]
+    const items = s.design.items
+    const movable = items.filter((i) => ids.includes(i.id) && !i.locked)
+    if (!movable.length || !movable.some((m) => m.id === primaryId)) return null
+    const riders = movable.flatMap((m) => ridersOf(m, items, s.design)).filter((r) => !ids.includes(r.id))
+    const all = [...movable, ...riders]
+    s.begin()
+    return { primaryId, start: Object.fromEntries(all.map((i) => [i.id, { x: i.x, y: i.y, z: i.z }])), ids: all.map((i) => i.id) }
+  },
+  dragMove: (session, dx, dy) => {
+    if (!session) return
+    const s = get()
+    const { design, ui } = s
+    const view = VW(s)
+    const idset = new Set(session.ids)
+    const primary = design.items.find((i) => i.id === session.primaryId)
+    if (!primary) return
+    const others = design.items.filter((i) => !idset.has(i.id) && !i.hidden)
+    const p0 = session.start[primary.id]
+    const snapped = snapPosition(primary, p0.x + dx, p0.y + dy, others.filter((o) => view.items.includes(o)), view, ui)
+    let ddx = snapped.x - p0.x, ddy = snapped.y - p0.y
+    const build = (ax, ay) => design.items.filter((i) => idset.has(i.id)).map((i) => {
+      const st = session.start[i.id]
+      let [x, y] = clampToRoom(i, st.x + ax, st.y + ay, view.room)
+      const m = { ...i, x, y }
+      if (i.mount === 'counter' && session.ids.length === 1) m.z = surfaceBelow(m, x, y, others, design)
+      return m
+    })
+    // objects only change room through an open side or a doorway, never through a wall
+    const cur0 = design.items.find((i) => i.id === primary.id)
+    const reachable = (list) => { const m = list.find((i) => i.id === primary.id); return !m || pathClear(view.room, cur0.x, cur0.y, m.x, m.y) }
+    let moved = build(ddx, ddy)
+    let guides = snapped.guides
+    if (!reachable(moved)) {
+      const cx = cur0.x - p0.x, cy = cur0.y - p0.y
+      const tryX = build(ddx, cy), tryY = build(cx, ddy)
+      if (reachable(tryX) && (ui.collisionMode !== 'block' || canPlace(tryX, others, view))) moved = tryX
+      else if (reachable(tryY) && (ui.collisionMode !== 'block' || canPlace(tryY, others, view))) moved = tryY
+      else return
+      guides = []
+    }
+    if (ui.collisionMode === 'block' && !canPlace(moved, others, view)) {
+      // slide along one axis from where the object currently is
+      const cur = design.items.find((i) => i.id === primary.id)
+      const cx = cur.x - p0.x, cy = cur.y - p0.y
+      const tryX = build(ddx, cy), tryY = build(cx, ddy)
+      if (canPlace(tryX, others, view) && reachable(tryX)) moved = tryX
+      else if (canPlace(tryY, others, view) && reachable(tryY)) moved = tryY
+      else return
+      guides = []
+    }
+    const map = new Map(moved.map((m) => [m.id, m]))
+    s._live({ ...design, items: design.items.map((i) => map.get(i.id) || i) })
+    set({ guides })
+  },
+  dragEnd: () => get().end(),
+
+  /** Resize keeping the opposite face fixed. axis: 'w' | 'd', sign: +1/-1 = which face moves. */
+  resizeTo: (id, axis, sign, size) => {
+    const s = get()
+    const it = s.design.items.find((i) => i.id === id)
+    if (!it || it.locked) return
+    const lim = limitsFor(it)[axis] || [2, 200]
+    const g = s.ui.snapGrid ? s.ui.gridSize : 0
+    let v = g ? Math.round(size / g) * g : size
+    v = Math.min(Math.max(v, lim[0]), lim[1])
+    const delta = (v - it[axis]) / 2 * sign
+    const r = (it.rot * Math.PI) / 180
+    const lx = axis === 'w' ? delta : 0, lz = axis === 'd' ? delta : 0
+    const patch = { [axis]: v, x: it.x + lx * Math.cos(r) + lz * Math.sin(r), y: it.y - lx * Math.sin(r) + lz * Math.cos(r) }
+    if (it.props.shape === 'round') { patch.w = v; patch.d = v; patch.x = it.x; patch.y = it.y }
+    const cand = { ...it, ...patch }
+    if (!inBounds(cand, VW(s).room)) return
+    s.patchItems([id], patch, { live: true })
+  },
+
+  // ---------- saved designs ----------
+  _persistDesigns: (designs) => { try { localStorage.setItem(LS_DESIGNS, JSON.stringify(designs)) } catch (e) { console.warn(e) } },
+  saveDesign: () => {
+    const s = get()
+    const now = Date.now()
+    const existing = s.designs.find((d) => d.id === s.design.id)
+    let designs
+    if (existing) {
+      const versions = [{ ts: existing.updatedAt, data: existing.data }, ...existing.versions].slice(0, MAX_VERSIONS)
+      designs = s.designs.map((d) => (d.id === s.design.id ? { ...d, name: s.design.name, updatedAt: now, data: s.design, versions } : d))
+    } else designs = [{ id: s.design.id, name: s.design.name, updatedAt: now, data: s.design, versions: [] }, ...s.designs]
+    set({ designs, dirty: false })
+    s._persistDesigns(designs)
+    s.notify(`Saved “${s.design.name}”.`, 'ok')
+  },
+  saveAs: (name) => {
+    const s = get()
+    const design = { ...structuredClone(s.design), id: uid(), name }
+    const designs = [{ id: design.id, name, updatedAt: Date.now(), data: design, versions: [] }, ...s.designs]
+    set({ design, designs, dirty: false, past: [], future: [] })
+    s._persistDesigns(designs)
+    s.notify(`Saved as “${name}”.`, 'ok')
+  },
+  openDesign: (id) => {
+    const s = get()
+    const d = s.designs.find((x) => x.id === id)
+    if (!d) return
+    set({ design: structuredClone(d.data), selection: [], past: [], future: [], dirty: false, modal: null })
+    s.notify(`Opened “${d.name}”.`)
+  },
+  duplicateDesign: (id) => {
+    const s = get()
+    const d = s.designs.find((x) => x.id === id)
+    if (!d) return
+    const nid = uid()
+    const name = d.name + ' (copy)'
+    const designs = [{ id: nid, name, updatedAt: Date.now(), data: { ...structuredClone(d.data), id: nid, name }, versions: [] }, ...s.designs]
+    set({ designs }); s._persistDesigns(designs)
+  },
+  renameSaved: (id, name) => {
+    const s = get()
+    const designs = s.designs.map((d) => (d.id === id ? { ...d, name, data: { ...d.data, name } } : d))
+    set({ designs, design: s.design.id === id ? { ...s.design, name } : s.design }); s._persistDesigns(designs)
+  },
+  deleteDesign: (id) => {
+    const s = get()
+    const designs = s.designs.filter((d) => d.id !== id)
+    set({ designs }); s._persistDesigns(designs)
+  },
+  restoreVersion: (id, ts) => {
+    const s = get()
+    const d = s.designs.find((x) => x.id === id)
+    const v = d?.versions.find((x) => x.ts === ts)
+    if (!v) return
+    set({ design: { ...structuredClone(v.data), id, name: d.name }, selection: [], past: [...s.past, s.design], future: [], dirty: true, modal: null })
+    s.notify(`Restored the version from ${new Date(ts).toLocaleString()}. Save to keep it.`)
+  },
+  newDesign: (name, from = 'current') => {
+    const s = get()
+    const house = defaultHouse()
+    const base = from === 'photo' ? blankDesign(name, photoItems(house), house) : { ...structuredClone(s.design), id: uid(), name }
+    const designs = [{ id: base.id, name, updatedAt: Date.now(), data: base, versions: [] }, ...s.designs]
+    set({ design: base, designs, selection: [], past: [], future: [], dirty: false, modal: null }); s._persistDesigns(designs)
+  },
+  importDesign: (data) => {
+    const s = get()
+    if (!(data?.house || data?.room) || !Array.isArray(data.items)) { s.notify('That file is not a kitchen design.', 'warn'); return }
+    const design = { ...migrateDesign(data), id: uid(), name: (data.name || 'Imported design') }
+    design.items = design.items.filter((i) => catalogByType[i.type])
+    const designs = [{ id: design.id, name: design.name, updatedAt: Date.now(), data: design, versions: [] }, ...s.designs]
+    set({ design, designs, selection: [], past: [], future: [], dirty: false, modal: null }); s._persistDesigns(designs)
+    s.notify(`Imported “${design.name}”.`, 'ok')
+  },
+  resetAll: () => { for (const k of [LS_DESIGNS, LS_STATE, LS_OLD_DESIGNS, LS_OLD_STATE]) localStorage.removeItem(k); location.reload() },
+}))
+
+// autosave the working copy + preferences
+let saveTimer = null
+useStore.subscribe((s, prev) => {
+  if (s.design === prev.design && s.ui === prev.ui) return
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(LS_STATE, JSON.stringify({ design: useStore.getState().design, ui: useStore.getState().ui })) } catch (e) { console.warn(e) }
+  }, 400)
+})
+
+export const getItem = (id) => useStore.getState().design.items.find((i) => i.id === id)
+/** React hook: the design seen through the rooms in view. */
+export const useView = () => useStore((s) => viewOf(s.design, s.ui.viewRooms))
+export { aabb, collides }
