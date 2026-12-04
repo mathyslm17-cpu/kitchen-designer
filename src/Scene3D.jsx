@@ -567,9 +567,12 @@ function SceneContent({ design, readOnly, quality, collidingIds }) {
     if (st.ui.tool === 'measure') return
     e.stopPropagation()
     const ne = e.nativeEvent
+    // Shift (or Ctrl/Cmd) + click adds a piece to the selection; pressing a piece that is already selected
+    // keeps the selection so all of it can be dragged together. A Shift-click without dragging removes it again.
     const additive = ne.shiftKey || ne.metaKey || ne.ctrlKey
-    if (!(st.selection.includes(it.id) && !additive)) st.select(it.id, additive, ne.altKey)
-    if (st.ui.tool !== 'select' || additive) return
+    const wasSelected = st.selection.includes(it.id)
+    if (!wasSelected) st.select(it.id, additive, ne.altKey)
+    if (st.ui.tool !== 'select') return
     const { camera, gl, controls } = get()
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -e.point.y)
     const ray = new THREE.Raycaster()
@@ -599,6 +602,7 @@ function SceneContent({ design, readOnly, quality, collidingIds }) {
       window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up)
       if (controls) controls.enabled = true
       if (session) useStore.getState().dragEnd()
+      else if (!moved && additive && wasSelected) useStore.getState().select(it.id, true, ne.altKey) // Shift-click on a selected piece: unselect it
       document.body.style.cursor = ''
     }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)

@@ -120,7 +120,11 @@ export function solidParts(p, h) {
     cur = Math.max(cur, b)
   }
   if (cur < p.rb) out.push({ a: cur, b: p.rb, v0: base, v1: h, floor: true })
-  return out.filter((q) => q.b - q.a > 0.05 && q.v1 - q.v0 > 0.05)
+  // no free-standing pillars: a full-height scrap of wall (6" or less) at the end of an open side is dropped
+  const opens = p.openings.filter((o) => o.type === 'open')
+  const pillar = (q) => q.b - q.a <= 6 && q.v0 <= base + 0.1 && q.v1 >= h - 0.1 &&
+    opens.some((o) => Math.abs(o.a - q.b) < 0.1 || Math.abs(o.b - q.a) < 0.1)
+  return out.filter((q) => q.b - q.a > 0.05 && q.v1 - q.v0 > 0.05 && !pillar(q))
 }
 
 /** Rectangle (x0,y0,x1,y1) covering a span [a,b] of a piece across its thickness. */
@@ -287,42 +291,57 @@ const base = { h: 96, wallColor: 'pale-grey', ceilingColor: '#f4f4f2', trimColor
 export const KITCHEN_ORIGIN = { x: 0, y: 0 } // top-left corner of the house
 export const ENTRY_DROP = 36 // the side entrance floor sits this far below the main floor (5 steps)
 
-export function defaultHouse() {
-  const W = 384, D = 444
-  const KW = 120, KD = 144 // kitchen: sink wall (west) 12', fridge/pantry wall (south) 10'
+/** Kitchen size before it was corrected to 12' x 10' (used to convert older designs). */
+export const OLD_KITCHEN = { kw: 120, kd: 144, bw: 120, bd: 87, oldLiving: true }
+
+/**
+ * bw/bd: bathroom width (along the hallway wall's run, x) and depth (y). Measured 8.7' x 5' = 104.4" x 60".
+ * Older houses used the kitchen's width and 87" (pass bw/bd to rebuild one).
+ * lw/ld: living room width (x, from the hallway to the outside wall) and its window wall (y). Measured 123" x 216".
+ * The entrance strip and the master bedroom share the living room's outside (east) wall, so they follow its width;
+ * the master bedroom takes up what the living room leaves of the depth.
+ * oldLiving: the house before the living room was measured (outer width 384", master bedroom starting at y 283").
+ */
+export function defaultHouse({ kw = 111.6, kd = 121.92, bw = 104.4, bd = 60, lw = 123, ld = 216, oldLiving = false } = {}) {
+  const D = 444
+  const KW = kw, KD = kd // kitchen (measured): fridge/pantry wall (south) 9.3' = 111.6", sink wall (west) 10.16' = 121.92"
   const eX = KW + G // entrance strip, hallway and living room start past the kitchen
   const entryD = 40
   const topY = entryD + G // hallway top and living room start under the entrance strip
   const hallX = eX, hallW = 40
   const livX = hallX + hallW + G
-  const bathY = KD + G, bathD = 87, r1Y = bathY + bathD + G
-  const r2Y = 357.5, masterY = 283
-  const livD = masterY - G - topY
+  const bathY = KD + G, bathD = bd, r1Y = bathY + bathD + G
+  const bathX = hallX - G - bw // the bathroom sits against the hallway (its door is on the hallway wall)
+  const W = oldLiving ? 384 : livX + lw
+  const livD = oldLiving ? 283 - G - topY : ld
+  const r2Y = 357.5, masterY = topY + livD + G
+  const eastW = W - livX // width of the entrance strip, living room and master bedroom
   const hallD = r2Y - G - topY
   const hy = (worldY) => worldY - topY // hallway wall positions are measured from its top
   const rooms = [
     { ...base, id: 'kitchen', name: 'Kitchen', type: 'kitchen', x: 0, y: 0, w: KW, d: KD, floor: 'vinyl-grey',
       backsplash: 'subway-white', backsplashWalls: ['W', 'S'],
-      openings: [op('W', 'window', 52, 62, { id: 'win1', sill: 42, height: 44 }), op('E', 'open', 0, KD, { id: 'kopen' })] },
+      // window sits 18" toward the range from the sink's centre (as in the photos)
+      openings: [op('W', 'window', KD - 25 - 18 - 18 - 31, 62, { id: 'win1', sill: 42, height: 44 }), op('E', 'open', 0, KD, { id: 'kopen' })] },
     // top of the stairs: kitchen-level floor above the start of the hallway, up to the coffee-bar wall
     { ...base, id: 'landing', name: 'Stair landing', type: 'entry', x: eX, y: 0, w: hallW, d: entryD, floor: 'vinyl-grey',
       openings: [op('E', 'open', 0, entryD, { id: 'landopen' }), op('S', 'open', 0, hallW, { id: 'landhall' })] }, // open to the hallway below
     { ...base, id: 'entry', name: 'Side entrance & stairs', type: 'entry', x: livX, y: 0, w: W - livX, d: entryD, floor: 'slate', floorZ: -ENTRY_DROP,
-      openings: [op('N', 'door', 135.5, 32, { id: 'sidedoor' })] },
+      openings: [op('N', 'door', Math.min(135.5, eastW - 32 - 6), 32, { id: 'sidedoor' })] },
     { ...base, id: 'living', name: 'Living room', type: 'living', x: livX, y: topY, w: W - livX, d: livD, floor: 'maple',
       openings: [op('E', 'window', 110, 64, { id: 'lrwin', sill: 14, height: 66 }), op('E', 'door', livD - 36, 34, { id: 'frontdoor' })] },
     { ...base, id: 'hall', name: 'Hallway', type: 'hall', x: hallX, y: topY, w: hallW, d: hallD, floor: 'maple',
       openings: [op('E', 'open', 0, KD - topY, { id: 'hallopen' }), op('E', 'opening', livD - 36, 36, { id: 'hallhole' }),
-        op('W', 'door', hy(bathY + 45), 28, { id: 'dbath' }), op('W', 'door', hy(r1Y + 68.5), 30, { id: 'dbed1' }),
+        op('W', 'door', hy(bathY + (bathD - 28) / 2), 28, { id: 'dbath' }), op('W', 'door', hy(r1Y + 68.5), 30, { id: 'dbed1' }),
         op('E', 'door', hy(masterY + 15.5), 30, { id: 'dmaster' }), op('S', 'door', 5, 30, { id: 'dbed2' })] },
-    { ...base, id: 'bath', name: 'Bathroom', type: 'bath', x: 0, y: bathY, w: KW, d: bathD, floor: 'slate', wallColor: 'soft-white',
+    { ...base, id: 'bath', name: 'Bathroom', type: 'bath', x: bathX, y: bathY, w: bw, d: bathD, floor: 'slate', wallColor: 'soft-white',
       openings: [op('W', 'window', 15, 24, { sill: 48, height: 30 })] },
     { ...base, id: 'bed1', name: 'Room 1', type: 'bed', x: 0, y: r1Y, w: KW, d: r2Y - G - r1Y, floor: 'maple',
       openings: [op('W', 'window', 30, 40)] },
     { ...base, id: 'bed2', name: 'Room 2', type: 'bed', x: 0, y: r2Y, w: hallX + hallW, d: D - r2Y, floor: 'maple', wallColor: 'charcoal',
       openings: [op('W', 'window', 22, 40), op('S', 'window', 60, 40)] },
     { ...base, id: 'master', name: 'Master bedroom', type: 'bed', x: livX, y: masterY, w: W - livX, d: D - masterY, floor: 'maple',
-      openings: [op('S', 'window', 110, 48), op('E', 'window', 50, 40)] },
+      openings: [op('S', 'window', Math.min(110, eastW - 48 - 10), 48, { id: 'mwin' }), op('E', 'window', 50, 40)] },
   ]
   return { rooms }
 }

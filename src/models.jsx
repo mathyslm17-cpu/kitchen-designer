@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import {
   M, finishSpec, byId, kelvin, CABINET_FINISHES, COUNTERTOPS, COUNTER_SURFACE, APPLIANCE_FINISHES, METALS, WOODS, FABRICS, SHEENS, WALL_COLORS,
 } from './materials.js'
-import { hasCountertop } from './geometry.js'
+import { hasCountertop, nicheRange, cubeGrid } from './geometry.js'
 
 const BOX = new THREE.BoxGeometry(1, 1, 1)
 const CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 28)
@@ -177,11 +177,15 @@ export function frontLayout(it) {
     }
     for (let i = 0; i < drawers; i++) rows.push({ a: y0 + (drawers - 1 - i) * dh, b: y0 + (drawers - i) * dh, kind: 'drawer' })
   } else if (p.sub === 'appliance') {
-    const nh = Math.min(17, H * 0.55)
-    niche = { a: y1 - nh, b: y1 }
-    const n = Math.max(1, drawers)
-    const dh = (H - nh) / n
-    for (let i = 0; i < n; i++) rows.push({ a: y0 + i * dh, b: y0 + (i + 1) * dh, kind: 'drawer' })
+    // An open hole for a microwave; drawers fill the space below it, doors the space above it.
+    niche = nicheRange(it)
+    const below = niche.a - y0, above = y1 - niche.b
+    if (below > 1) {
+      const n = Math.max(1, drawers)
+      const dh = below / n
+      for (let i = 0; i < n; i++) rows.push({ a: y0 + i * dh, b: y0 + (i + 1) * dh, kind: 'drawer' })
+    }
+    if (above > 1) rows.push({ a: niche.b, b: y1, kind: doors > 0 ? 'door' : 'drawer', vpos: isWall ? 'bottom' : 'mid' })
   } else if (doors > 0) {
     const nd = p.sub === 'sink' ? (H > 26 ? 1 : 0) : drawers
     const dh = Math.min(6.5, (H * 0.45) / Math.max(1, nd))
@@ -219,7 +223,7 @@ export function Cabinet({ it, ct, basic }) {
   const bm = M(finishSpec(bodyFin, { rough: Math.max(sheen, 0.5), w: 24, h: 30, basic }))
   const im = M({ color: bodyFin.wood ? bodyFin.color : '#ebe6da', rough: 0.8, basic })
   const hm = metalM(p.handleFinish, basic)
-  const { toe, fronts, niche } = useMemo(() => frontLayout(it), [it.w, it.h, it.mount, p.sub, p.doors, p.drawers, p.tiers, p.open, p.hinge])
+  const { toe, fronts, niche } = useMemo(() => frontLayout(it), [it.w, it.h, it.mount, p.sub, p.doors, p.drawers, p.tiers, p.open, p.hinge, p.nicheH, p.nicheY])
   const bh = h - toe
   const yc = toe + bh / 2
   const withTop = hasCountertop(it)
@@ -238,6 +242,11 @@ export function Cabinet({ it, ct, basic }) {
     const n = Math.max(0, Math.min(8, p.shelves | 0))
     const top = niche ? niche.a : h
     if (niche) parts.push(<Bx key="ns" s={[w - 2 * T, T, d - 0.5]} p={[0, niche.a, 0]} m={bm} />)
+    if (niche && niche.b < h - T) {
+      // the hole's ceiling, and a dark box behind the doors above it so they don't look see-through
+      parts.push(<Bx key="nt" s={[w - 2 * T, T, d - 0.5]} p={[0, niche.b, 0]} m={bm} />)
+      parts.push(<Bx key="nc" s={[w - 2 * T - 0.1, h - niche.b - 2 * T, d - 1]} p={[0, (niche.b + h) / 2, -0.3]} m={M({ color: '#1c1c1c', rough: 1, basic })} shadow={false} />)
+    }
     if (p.interior === 'carousel') {
       for (let i = 0; i < 2; i++) parts.push(<Cy key={'c' + i} rad={Math.min(w, d) / 2 - 2} h={0.6} p={[0, toe + 3 + i * (bh / 2), 0]} m={im} />)
     } else if (p.interior === 'pullout') {
@@ -293,7 +302,26 @@ export function Cabinet({ it, ct, basic }) {
 
 export function Shelf({ it, basic }) {
   const m = M(finishSpec(fin(CABINET_FINISHES, it.props.color), { rough: 0.6, w: it.w, h: it.d, basic }))
-  return <Bx s={[it.w, it.h, it.d]} p={[0, it.h / 2, 0]} m={m} />
+  if (it.props.cups == null) return <Bx s={[it.w, it.h, it.d]} p={[0, it.h / 2, 0]} m={m} />
+  // Cup shelf: a thick board with a low back rail and a row of mugs standing on it.
+  const { w, d, h } = it
+  const t = 1.25
+  const n = Math.max(0, Math.min(Math.floor(it.props.cups), Math.floor((w - 1) / 4.6)))
+  const rad = 1.55, mh = Math.min(3.8, h - t)
+  const cupM = M({ color: it.props.cupColor || '#f4f1ea', rough: 0.35, basic })
+  const gap = n ? (w - 2) / n : 0
+  return (
+    <group>
+      <Bx s={[w, t, d]} p={[0, t / 2, 0]} m={m} />
+      <Bx s={[w, Math.min(2.5, h - t), 0.75]} p={[0, t + Math.min(2.5, h - t) / 2, -d / 2 + 0.375]} m={m} />
+      {Array.from({ length: n }, (_, i) => (
+        <group key={i} position={[-w / 2 + 1 + gap * (i + 0.5), t, 0.6]}>
+          <Cy rad={rad} h={mh} p={[0, mh / 2, 0]} m={cupM} />
+          <Bx s={[0.9, mh * 0.55, 0.4]} p={[rad + 0.35, mh * 0.5, 0]} m={cupM} />
+        </group>
+      ))}
+    </group>
+  )
 }
 
 export function CounterSlab({ it, ct, basic }) {
@@ -462,6 +490,55 @@ export function SmallAppliance({ it, basic }) {
       return (<group><Cy rad={w * 0.42} h={h * 0.8} p={[0, h * 0.4, 0]} m={m} /><Cy rad={w * 0.3} h={h * 0.12} p={[0, h * 0.86, 0]} m={dark} /><Bx s={[0.8, h * 0.6, 0.8]} p={[w * 0.5, h * 0.45, 0]} m={dark} /><Bx s={[w * 0.2, 0.8, 0.8]} p={[w * 0.42, h * 0.74, 0]} m={dark} /></group>)
     case 'coffee':
       return (<group><Bx s={[w, h * 0.12, d]} p={[0, h * 0.06, 0]} m={m} /><Bx s={[w, h, d * 0.38]} p={[0, h / 2, -d * 0.31]} m={m} /><Bx s={[w, h * 0.22, d]} p={[0, h * 0.89, 0]} m={m} /><Cy rad={w * 0.32} h={h * 0.42} p={[0, h * 0.34, d * 0.14]} m={glass} shadow={false} /></group>)
+    case 'espresso': {
+      // Body with a water tank at the back, a group head with portafilter, drip tray and a cup warmer on top.
+      const chrome = metalM('chrome', basic)
+      const cup = M({ color: '#f4f1ea', rough: 0.35, basic })
+      return (
+        <group>
+          <Bx s={[w, h * 0.92, d * 0.55]} p={[0, h * 0.46, -d * 0.225]} m={m} />
+          <Bx s={[w, h * 0.12, d]} p={[0, h * 0.06, 0]} m={m} />
+          <Bx s={[w * 0.8, 0.4, d * 0.42]} p={[0, h * 0.12 + 0.2, d * 0.27]} m={chrome} />
+          <Bx s={[w, h * 0.2, d * 0.85]} p={[0, h * 0.82, -d * 0.075]} m={m} />
+          <Bx s={[w * 0.9, 0.3, d * 0.5]} p={[0, h * 0.92 + 0.15, -d * 0.2]} m={chrome} />
+          <Cy rad={1.6} h={1.6} p={[0, h * 0.68, d * 0.2]} m={chrome} />
+          <Bx s={[0.7, 0.7, 4.5]} p={[0, h * 0.64, d * 0.2 + 2.5]} m={dark} />
+          <Cy rad={1.3} h={2.4} p={[0, h * 0.12 + 1.6, d * 0.2]} m={cup} />
+          <Cy rad={0.25} h={h * 0.35} p={[w * 0.4, h * 0.55, d * 0.25]} r={[0.25, 0, 0]} m={chrome} />
+          {[-0.28, 0, 0.28].map((f) => <Cy key={f} rad={0.6} h={0.3} p={[f * w, h * 0.82, d * 0.37 + 0.15]} r={[Math.PI / 2, 0, 0]} m={dark} />)}
+          {[-0.25, 0.25].map((f) => <Cy key={'c' + f} rad={1.1} h={1.8} p={[f * w, h + 1.1, -d * 0.2]} m={cup} />)}
+        </group>
+      )
+    }
+    case 'airfryer':
+      return (
+        <group>
+          <mesh geometry={CYL} scale={[w, h * 0.92, d]} position={[0, h * 0.46, 0]} material={m} castShadow />
+          <mesh geometry={CYL} scale={[w * 0.85, 0.6, d * 0.85]} position={[0, h * 0.95, 0]} material={dark} />
+          <Bx s={[w * 0.5, h * 0.42, 1.2]} p={[0, h * 0.3, d / 2]} m={dark} />
+          <Bx s={[w * 0.2, 1, 2.2]} p={[0, h * 0.3, d / 2 + 1.4]} m={dark} />
+          <Bx s={[w * 0.35, h * 0.12, 0.3]} p={[0, h * 0.72, d * 0.45]} m={M({ color: '#7fe1ff', emissive: '#7fe1ff', emissiveIntensity: 0.4, basic })} />
+        </group>
+      )
+    case 'toasteroven':
+      return (
+        <group>
+          <Bx s={[w, h - 1, d]} p={[0, h / 2 + 0.5, 0]} m={m} />
+          <Bx s={[w * 0.68, h * 0.62, 0.4]} p={[-w * 0.12, h * 0.52, d / 2 + 0.1]} m={GLASS_DARK(basic)} />
+          <Bx s={[w * 0.6, 0.6, 0.8]} p={[-w * 0.12, h * 0.9, d / 2 + 0.5]} m={dark} />
+          {[0.7, 0.5, 0.3].map((f) => <Cy key={f} rad={0.8} h={0.6} p={[w * 0.36, h * f, d / 2 + 0.3]} r={[Math.PI / 2, 0, 0]} m={dark} />)}
+          {[-1, 1].map((sx) => <Bx key={sx} s={[1, 1, 1]} p={[sx * (w / 2 - 1.5), 0.5, 0]} m={dark} />)}
+        </group>
+      )
+    case 'ricecooker':
+      return (
+        <group>
+          <mesh geometry={CYL} scale={[w, h * 0.75, d]} position={[0, h * 0.375, 0]} material={m} castShadow />
+          <Sp s={[w * 0.98, h * 0.45, d * 0.98]} p={[0, h * 0.75, 0]} m={m} />
+          <Bx s={[w * 0.3, h * 0.2, 0.8]} p={[0, h * 0.4, d / 2]} m={dark} />
+          <Bx s={[w * 0.4, 0.8, 1.5]} p={[0, h * 0.98, -d * 0.1]} m={dark} />
+        </group>
+      )
     case 'blender':
       return (<group><Bx s={[w, h * 0.3, d]} p={[0, h * 0.15, 0]} m={m} /><Cy rad={w * 0.36} h={h * 0.6} p={[0, h * 0.6, 0]} m={glass} shadow={false} /><Cy rad={w * 0.38} h={h * 0.07} p={[0, h * 0.94, 0]} m={dark} /></group>)
     case 'mixer':
@@ -580,8 +657,48 @@ export function Chair({ it, basic }) {
       </group>
     )
   }
+  if (style === 'barback') {
+    // Counter stool (seat at ~25") with a low curved back.
+    const seatY = Math.min(26, h - 8)
+    return (
+      <group>
+        <Bx s={[w, 1.4, d * 0.9]} p={[0, seatY - 0.7, d * 0.04]} m={sm} />
+        {[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz], i) => <Cy key={i} rad={0.55} h={seatY - 1.4} p={[sx * w * 0.38, (seatY - 1.4) / 2, sz * d * 0.36]} r={[sz * -0.05, 0, sx * 0.05]} m={fm} />)}
+        <mesh geometry={RING} scale={[w * 0.78, d * 0.74, 3]} position={[0, seatY * 0.33, 0]} rotation={[Math.PI / 2, 0, 0]} material={fm} castShadow />
+        {[-1, 1].map((sx) => <Bx key={sx} s={[0.9, h - seatY, 0.9]} p={[sx * (w / 2 - 1.2), seatY + (h - seatY) / 2, -d / 2 + 1.2]} m={fm} />)}
+        <Bx s={[w - 1, (h - seatY) * 0.45, 1]} p={[0, h - (h - seatY) * 0.25, -d / 2 + 1.2]} m={sm} />
+      </group>
+    )
+  }
+  if (style === 'tulip') {
+    // One central stem on a round foot, a moulded shell seat with a cushion.
+    const seatY = Math.min(18, h * 0.55)
+    return (
+      <group>
+        <mesh geometry={CYL} scale={[w * 0.8, 0.8, w * 0.8]} position={[0, 0.4, 0]} material={fm} castShadow receiveShadow />
+        <Cy rad={1.1} h={seatY - 2} p={[0, (seatY - 2) / 2 + 0.8, 0]} m={fm} />
+        <mesh geometry={CYL} scale={[w, 2, d * 0.92]} position={[0, seatY - 0.5, 0]} material={fm} castShadow />
+        <mesh geometry={CYL} scale={[w * 0.88, 1.6, d * 0.8]} position={[0, seatY + 1.1, 0.4]} material={fab} castShadow />
+        <Bx s={[w * 0.9, h - seatY, 1.4]} p={[0, seatY + (h - seatY) / 2, -d / 2 + 1.6]} r={[-0.12, 0, 0]} m={fm} />
+      </group>
+    )
+  }
   const sh = Math.min(18, h * 0.55) // seat height
   const legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+  if (style === 'cane') {
+    // Wooden frame with a woven rattan panel in the back.
+    const rattan = M({ color: '#cfae78', rough: 0.9, basic, tex: { kind: 'rug', a: '#d6b781', b: '#9c7a45', rx: 2, ry: 2 } })
+    const bh = (h - sh) * 0.62
+    return (
+      <group>
+        <Bx s={[w, 1.4, d * 0.9]} p={[0, sh - 0.7, d * 0.04]} m={sm} />
+        {legs.map(([sx, sz], i) => <Bx key={i} s={[1.3, sz < 0 ? h : sh - 1.4, 1.3]} p={[sx * (w / 2 - 0.9), (sz < 0 ? h : sh - 1.4) / 2, sz * (d / 2 - 1.2)]} m={fm} />)}
+        <Bx s={[w - 2.6, 1.4, 1.1]} p={[0, h - 0.7, -d / 2 + 1.2]} m={fm} />
+        <Bx s={[w - 2.6, bh, 0.5]} p={[0, h - 1.4 - bh / 2, -d / 2 + 1.2]} m={rattan} />
+        <Bx s={[w - 2.6, 1.1, 0.9]} p={[0, h - 1.4 - bh - 0.5, -d / 2 + 1.2]} m={fm} />
+      </group>
+    )
+  }
   if (style === 'windsor') {
     const n = 7
     return (
@@ -701,6 +818,21 @@ export function Storage({ it, basic }) {
       </group>
     )
   }
+  if (p.model === 'cubes') {
+    // Cube storage shelf: thick outer frame, thin dividers, open at the front and back panel.
+    const g = cubeGrid(it)
+    const T = g.T, t = g.t
+    const parts = [
+      <Bx key="top" s={[w, T, d]} p={[0, h - T / 2, 0]} m={cm} />,
+      <Bx key="bot" s={[w, T, d]} p={[0, T / 2, 0]} m={cm} />,
+      <Bx key="l" s={[T, h - 2 * T, d]} p={[-w / 2 + T / 2, h / 2, 0]} m={cm} />,
+      <Bx key="r" s={[T, h - 2 * T, d]} p={[w / 2 - T / 2, h / 2, 0]} m={cm} />,
+      <Bx key="bk" s={[w - 2 * T, h - 2 * T, 0.3]} p={[0, h / 2, -d / 2 + 0.15]} m={cm} />,
+    ]
+    for (let c = 1; c < g.cols; c++) parts.push(<Bx key={'v' + c} s={[t, h - 2 * T, d - 0.3]} p={[-w / 2 + T + c * (g.cw + t) - t / 2, h / 2, 0.15]} m={cm} />)
+    for (let k = 1; k < g.rows; k++) parts.push(<Bx key={'s' + k} s={[w - 2 * T, t, d - 0.3]} p={[0, g.floors[k] - t / 2, 0.15]} m={cm} />)
+    return <group>{parts}</group>
+  }
   if (p.model === 'shelving') {
     const fmm = metalM(p.frame || 'black', basic)
     const n = Math.max(2, p.shelves | 0)
@@ -776,6 +908,62 @@ export function Storage({ it, basic }) {
   )
 }
 
+const shade = (hex, f) => '#' + new THREE.Color(hex).multiplyScalar(f).getHexString()
+/** Woven basket: cube, rectangular or round, with handle holes, an optional fabric liner, lid and contents. */
+export function Basket({ it, basic }) {
+  const { w, d, h } = it
+  const p = it.props
+  const col = p.color?.startsWith?.('#') ? p.color : '#c79a5b'
+  const dk = shade(col, 0.55)
+  const strands = p.weave === 'chunky' ? 9 : 5 // inches per texture repeat: chunky = thicker strands
+  const wm = (a, b) => M({ color: col, rough: 0.95, basic, side: 'double', tex: { kind: 'weave', a: col, b: dk, rx: Math.max(0.5, a / strands), ry: Math.max(0.5, b / strands) } })
+  const rim = M({ color: shade(col, 0.8), rough: 0.9, basic })
+  const hole = M({ color: '#17120d', rough: 1, basic })
+  const liner = M({ color: p.linerColor || '#f1ede4', rough: 1, basic })
+  const t = 0.55
+  const parts = []
+  const fillH = h * 0.85
+  if (p.shape === 'round') {
+    const r = Math.min(w, d) / 2
+    parts.push(<Cy key="wall" rad={r} h={h} p={[0, h / 2, 0]} m={wm(Math.PI * w, h)} open />)
+    parts.push(<Cy key="btm" rad={r - 0.2} h={t} p={[0, t / 2, 0]} m={wm(w, d)} />)
+    parts.push(<mesh key="rim" geometry={RING} scale={[w, w, 10]} position={[0, h, 0]} rotation={[Math.PI / 2, 0, 0]} material={rim} castShadow />)
+    if (p.handles !== 'none') for (const s of [-1, 1]) parts.push(<mesh key={'hd' + s} geometry={TORUS_HALF} scale={[4, 4, 14]} position={[s * r, h - 0.5, 0]} rotation={[0, Math.PI / 2, 0]} material={rim} castShadow />)
+    if (p.liner) parts.push(<Cy key="ln" rad={r + 0.15} h={3} p={[0, h - 1.2, 0]} m={liner} />)
+  } else {
+    parts.push(<Bx key="f" s={[w, h, t]} p={[0, h / 2, d / 2 - t / 2]} m={wm(w, h)} />)
+    parts.push(<Bx key="b" s={[w, h, t]} p={[0, h / 2, -d / 2 + t / 2]} m={wm(w, h)} />)
+    parts.push(<Bx key="l" s={[t, h, d - 2 * t]} p={[-w / 2 + t / 2, h / 2, 0]} m={wm(d, h)} />)
+    parts.push(<Bx key="r" s={[t, h, d - 2 * t]} p={[w / 2 - t / 2, h / 2, 0]} m={wm(d, h)} />)
+    parts.push(<Bx key="btm" s={[w - 2 * t, t, d - 2 * t]} p={[0, t / 2, 0]} m={wm(w, d)} />)
+    // rolled rim around the top
+    parts.push(<Bx key="r1" s={[w + 0.2, 0.9, t + 0.3]} p={[0, h - 0.45, d / 2 - t / 2]} m={rim} />)
+    parts.push(<Bx key="r2" s={[w + 0.2, 0.9, t + 0.3]} p={[0, h - 0.45, -d / 2 + t / 2]} m={rim} />)
+    parts.push(<Bx key="r3" s={[t + 0.3, 0.9, d]} p={[-w / 2 + t / 2, h - 0.45, 0]} m={rim} />)
+    parts.push(<Bx key="r4" s={[t + 0.3, 0.9, d]} p={[w / 2 - t / 2, h - 0.45, 0]} m={rim} />)
+    // handle holes (dark slots) on the front and back, or on the two sides
+    const hw = Math.min(4, (p.handles === 'sides' ? d : w) * 0.32), hy = h - Math.min(2.6, h * 0.22)
+    if (p.handles === 'sides') for (const s of [-1, 1]) parts.push(<Bx key={'h' + s} s={[t + 0.12, 1.3, hw]} p={[s * (w / 2 - t / 2), hy, 0]} m={hole} shadow={false} />)
+    else if (p.handles !== 'none') for (const s of [-1, 1]) parts.push(<Bx key={'h' + s} s={[hw, 1.3, t + 0.12]} p={[0, hy, s * (d / 2 - t / 2)]} m={hole} shadow={false} />)
+    // fabric liner folded over the top edge
+    if (p.liner) parts.push(<Bx key="ln" s={[w + 0.4, Math.min(3, h * 0.25), d + 0.4]} p={[0, h - Math.min(3, h * 0.25) / 2 + 0.2, 0]} m={liner} />)
+  }
+  if (p.lid) {
+    parts.push(p.shape === 'round'
+      ? <Cy key="lid" rad={Math.min(w, d) / 2 + 0.3} h={1} p={[0, h + 0.5, 0]} m={wm(w, d)} />
+      : <Bx key="lid" s={[w + 0.5, 1, d + 0.5]} p={[0, h + 0.5, 0]} m={wm(w, d)} />)
+    parts.push(<Bx key="knob" s={[3, 0.8, 1]} p={[0, h + 1.3, 0]} m={rim} />)
+  } else if (p.fill === 'blanket') {
+    const fab = M({ color: p.fillColor || '#d8cfbf', rough: 1, basic })
+    parts.push(<Sp key="fb1" s={[w * 0.85, h * 0.5, d * 0.75]} p={[0, fillH, 0]} m={fab} />)
+    parts.push(<Sp key="fb2" s={[w * 0.5, h * 0.35, d * 0.5]} p={[w * 0.15, fillH + h * 0.12, -d * 0.1]} m={fab} />)
+  } else if (p.fill === 'toys') {
+    ;[['#d9573c', -0.2, 0.1], ['#3f6a7c', 0.18, -0.12], ['#e3c27a', 0.05, 0.2], ['#7d8c6a', -0.1, -0.2]].forEach(([c, fx, fz], i) =>
+      parts.push(<Sp key={'t' + i} rad={Math.min(w, d) * 0.2} p={[fx * w, fillH - 1 + (i % 2) * 1.5, fz * d]} m={M({ color: c, rough: 0.6, basic })} />))
+  }
+  return <group>{parts}</group>
+}
+
 export function Rug({ it, basic }) {
   const m = M({ color: it.props.color, rough: 1, basic, tex: { kind: 'rug', a: it.props.color, b: it.props.accent || '#555', rx: 1, ry: 1 } })
   return <mesh geometry={BOX} scale={[it.w, it.h, it.d]} position={[0, it.h / 2, 0]} material={m} receiveShadow />
@@ -827,6 +1015,18 @@ export function Decor({ it, basic }) {
       return <Bx s={[w, h, d]} p={[0, h / 2, 0]} m={M(finishSpec(fin(CABINET_FINISHES, p.color), { rough: 0.6, w, h: d, basic }))} />
     case 'towel':
       return (<group><Cy rad={w * 0.5} h={0.6} p={[0, 0.3, 0]} m={metalM('nickel', basic)} /><Cy rad={0.3} h={h} p={[0, h / 2, 0]} m={metalM('nickel', basic)} /><Cy rad={w * 0.42} h={h * 0.82} p={[0, h * 0.46, 0]} m={M({ color: '#f5f4f0', rough: 1, basic })} /></group>)
+    case 'towel-wall': {
+      // Horizontal roll held by two brackets that come off the wall (back of the item is at -d/2).
+      const mm = metalM(p.finish || 'nickel', basic)
+      const roll = Math.min(h, d) * 0.45
+      return (
+        <group>
+          {[-1, 1].map((s) => <Bx key={s} s={[0.4, h * 0.9, d * 0.9]} p={[s * (w / 2 - 0.2), h / 2, 0]} m={mm} />)}
+          <Cy rad={0.35} h={w - 0.6} p={[0, h / 2, d * 0.05]} r={[0, 0, Math.PI / 2]} m={mm} />
+          <Cy rad={roll} h={w - 1.4} p={[0, h / 2, d * 0.05]} r={[0, 0, Math.PI / 2]} m={M({ color: '#f5f4f0', rough: 1, basic })} />
+        </group>
+      )
+    }
     case 'rack':
       return (<group><Bx s={[w, 0.6, d]} p={[0, 0.3, 0]} m={M({ color: '#55585b', rough: 0.7, basic })} />{Array.from({ length: 7 }, (_, i) => <Bx key={i} s={[0.25, h, d * 0.9]} p={[-w * 0.4 + (i * w * 0.8) / 6, h / 2, 0]} m={metalM(p.finish || 'nickel', basic)} />)}</group>)
     case 'crock':
@@ -839,6 +1039,149 @@ export function Decor({ it, basic }) {
       return (<group position={[0, h / 2, 0]}><Cy rad={w / 2} h={d * 0.7} r={[Math.PI / 2, 0, 0]} m={cm} /><Cy rad={w / 2 - 0.8} h={0.1} p={[0, 0, d * 0.36]} r={[Math.PI / 2, 0, 0]} m={M({ color: '#f4f2ec', rough: 0.8, basic })} /><Bx s={[0.35, w * 0.3, 0.1]} p={[0, w * 0.13, d * 0.42]} m={DARK(basic)} /><Bx s={[w * 0.22, 0.35, 0.1]} p={[w * 0.1, 0, d * 0.42]} m={DARK(basic)} /></group>)
     case 'mirror':
       return (<group position={[0, h / 2, 0]}><Cy rad={w / 2} h={d * 0.6} r={[Math.PI / 2, 0, 0]} m={metalM('brass', basic)} /><Cy rad={w / 2 - 1} h={0.1} p={[0, 0, d * 0.32]} r={[Math.PI / 2, 0, 0]} m={M({ color: '#dfe6ea', metal: 1, rough: 0.03, basic })} /></group>)
+    case 'winefridge': {
+      const am = applM(p.finish || 'stainless', basic)
+      return (
+        <group>
+          <Bx s={[w, h - 4, d - 1.5]} p={[0, (h - 4) / 2 + 4, -0.75]} m={am} />
+          <Bx s={[w - 1, 4, d - 3]} p={[0, 2, -1.5]} m={DARK(basic)} />
+          <Bx s={[w - 2, h - 9, 0.4]} p={[0, (h - 9) / 2 + 5.5, d / 2 - 1.2]} m={GLASS_DARK(basic)} />
+          {Array.from({ length: 5 }, (_, i) => (
+            <group key={i} position={[0, 7 + i * ((h - 13) / 4.5), d / 2 - 4]}>
+              {[-0.3, 0, 0.3].map((f) => <Cy key={f} rad={1.4} h={3} p={[f * w, 0, 0]} r={[Math.PI / 2, 0, 0]} m={M({ color: ['#4a1d24', '#2f3a24', '#5a1f28'][Math.round(f * 3.4 + 1)] || '#4a1d24', rough: 0.2, basic })} />)}
+            </group>
+          ))}
+          <Bx s={[0.8, h * 0.6, 0.8]} p={[w / 2 - 1.6, h * 0.55, d / 2]} m={metalM('nickel', basic)} />
+        </group>
+      )
+    }
+    case 'fireplace': {
+      const stone = M(finishSpec(fin(CABINET_FINISHES, p.color || 'white'), { rough: 0.7, w, h, basic }))
+      const ow = w * 0.55, oh = h * 0.55
+      return (
+        <group>
+          <Bx s={[(w - ow) / 2, h - 3, d]} p={[-(w + ow) / 4, (h - 3) / 2, 0]} m={stone} />
+          <Bx s={[(w - ow) / 2, h - 3, d]} p={[(w + ow) / 4, (h - 3) / 2, 0]} m={stone} />
+          <Bx s={[ow, h - 3 - oh, d]} p={[0, oh + (h - 3 - oh) / 2, 0]} m={stone} />
+          <Bx s={[w + 4, 3, d + 3]} p={[0, h - 1.5, 1.5]} m={woodM('walnut', basic, w, d)} />
+          <Bx s={[ow, oh, 1]} p={[0, oh / 2, -d / 2 + 0.5]} m={DARK(basic)} />
+          <Bx s={[w + 6, 1, 10]} p={[0, 0.5, d / 2 + 5]} m={M({ color: '#2b2c2e', rough: 0.6, basic })} />
+          {[-0.2, 0.15].map((f) => <Cy key={f} rad={1.5} h={ow * 0.7} p={[f * 4, 2, f * 6]} r={[0, 0.3 + f, Math.PI / 2]} m={M({ color: '#5a3d28', rough: 0.9, basic })} />)}
+          {p.on && <Sp s={[ow * 0.5, oh * 0.45, 4]} p={[0, oh * 0.32, 0]} m={M({ color: '#ffb347', emissive: '#ff8a1f', emissiveIntensity: 1.6, basic })} />}
+          {p.on && !basic && <pointLight position={[0, oh * 0.4, d / 2 + 4]} color="#ff9a3c" intensity={4} distance={6} decay={1.6} />}
+        </group>
+      )
+    }
+    case 'curtain': {
+      const cloth = M({ color: p.color?.startsWith?.('#') ? p.color : '#d8cfbf', rough: 0.95, basic, side: 'double' })
+      const pw = w * 0.28, folds = 6
+      return (
+        <group>
+          <Cy rad={0.5} h={w + 6} p={[0, h - 0.5, d * 0.2]} r={[0, 0, Math.PI / 2]} m={metalM(p.finish || 'brass', basic)} />
+          {[-1, 1].map((sx) => (
+            <group key={sx} position={[sx * (w / 2 - pw / 2), 0, 0]}>
+              {Array.from({ length: folds }, (_, i) => <Cy key={i} rad={pw / folds * 0.62} h={h - 1.5} p={[-pw / 2 + (i + 0.5) * (pw / folds), (h - 1.5) / 2, (i % 2 ? 0.6 : -0.2) * d * 0.4]} m={cloth} />)}
+            </group>
+          ))}
+        </group>
+      )
+    }
+    case 'bookshelf': {
+      const books = ['#8c3b2f', '#2f4a5e', '#d9c9a3', '#3e5446', '#c98f5a', '#1f1f20', '#a39486', '#6b2b33']
+      const n = Math.max(3, Math.floor((w - 6) / 1.6))
+      let x = -w / 2 + 2
+      const items = []
+      for (let i = 0; i < n && x < w * 0.25; i++) { const bw = 1 + (i * 7 % 5) * 0.25; const bh = h - 3.5 - (i * 5 % 4) * 0.6; items.push(<Bx key={i} s={[bw, bh, d * 0.7]} p={[x + bw / 2, 1.5 + bh / 2, 0]} m={M({ color: books[i % books.length], rough: 0.8, basic })} />); x += bw + 0.1 }
+      return (
+        <group>
+          <Bx s={[w, 1.5, d]} p={[0, 0.75, 0]} m={cm} />
+          {items}
+          <Cy rad={2} h={4} p={[w * 0.32, 3.5, 0]} m={M({ color: '#e9e4d8', rough: 0.5, basic })} />
+          <Sp s={[5, 4, 5]} p={[w * 0.32, 7, 0]} m={green} />
+          <Bx s={[1, 6, d * 0.6]} p={[x + 1.8, 4.5, 0]} r={[0, 0, -0.25]} m={metalM('black', basic)} />
+        </group>
+      )
+    }
+    case 'canisters': {
+      const mm = metalM(p.finish || 'brass', basic)
+      const cc = M({ color: p.color?.startsWith?.('#') ? p.color : '#f4f1ea', rough: 0.35, basic })
+      return (
+        <group>
+          {[[-w * 0.34, h], [0, h * 0.82], [w * 0.34, h * 0.65]].map(([x, ch], i) => (
+            <group key={i} position={[x, 0, 0]}>
+              <Cy rad={Math.min(d, w / 3) * 0.46} h={ch - 0.8} p={[0, (ch - 0.8) / 2, 0]} m={cc} />
+              <Cy rad={Math.min(d, w / 3) * 0.47} h={0.8} p={[0, ch - 0.4, 0]} m={mm} />
+            </group>
+          ))}
+        </group>
+      )
+    }
+    case 'breadbox':
+      return (
+        <group>
+          <Bx s={[w, h * 0.55, d]} p={[0, h * 0.275, 0]} m={M(finishSpec(fin(CABINET_FINISHES, p.color), { rough: 0.6, w, h, basic }))} />
+          <mesh geometry={CYL} scale={[d, w, h * 0.9]} position={[0, h * 0.55, 0]} rotation={[0, 0, Math.PI / 2]} material={M(finishSpec(fin(CABINET_FINISHES, p.color), { rough: 0.6, w, h, basic }))} castShadow />
+          <Bx s={[w * 0.3, 0.6, 0.6]} p={[0, h * 0.55, d / 2 + 0.2]} m={metalM('black', basic)} />
+        </group>
+      )
+    case 'spicerack': {
+      const jars = ['#a5462e', '#c9993b', '#5d6b3a', '#7a4b2a', '#d8b65c', '#3c2f25']
+      const nj = Math.max(2, Math.floor(w / 2.4))
+      return (
+        <group>
+          <Bx s={[w, h, 0.6]} p={[0, h / 2, -d / 2 + 0.3]} m={cm} />
+          {[0.1, 0.55].map((fy, r) => (
+            <group key={r}>
+              <Bx s={[w, 0.6, d]} p={[0, h * fy, 0]} m={cm} />
+              {Array.from({ length: nj }, (_, i) => <Cy key={i} rad={0.85} h={h * 0.34} p={[-w / 2 + 1.2 + i * ((w - 2.4) / (nj - 1)), h * fy + 0.3 + h * 0.17, 0.4]} m={M({ color: jars[(i + r) % jars.length], rough: 0.5, basic })} />)}
+            </group>
+          ))}
+        </group>
+      )
+    }
+    case 'platerack': {
+      const pm = M({ color: p.plate || '#f4f1ea', rough: 0.3, basic })
+      const n = Math.max(3, Math.floor((w - 2) / 2.2))
+      return (
+        <group>
+          {[-1, 1].map((sx) => <Bx key={sx} s={[0.8, h, d]} p={[sx * (w / 2 - 0.4), h / 2, 0]} m={cm} />)}
+          <Bx s={[w, 0.8, d]} p={[0, 0.4, 0]} m={cm} />
+          <Bx s={[w, 0.8, d]} p={[0, h * 0.55, 0]} m={cm} />
+          <Bx s={[w, 0.8, d]} p={[0, h - 0.4, 0]} m={cm} />
+          {Array.from({ length: n }, (_, i) => <Cy key={i} rad={Math.min(h * 0.27, d * 0.95)} h={0.4} p={[-w / 2 + 1.6 + i * ((w - 3.2) / (n - 1)), Math.min(h * 0.27, d * 0.95) + 0.8, 0]} r={[0, 0, Math.PI / 2]} m={pm} />)}
+          {Array.from({ length: 4 }, (_, i) => <Cy key={'c' + i} rad={1.5} h={3.2} p={[-w * 0.3 + i * w * 0.2, h * 0.55 + 2, 0]} m={M({ color: ['#3f6a7c', '#c9573c', '#f4f1ea', '#7d8c6a'][i], rough: 0.35, basic })} />)}
+        </group>
+      )
+    }
+    case 'knifestrip': {
+      const nk = Math.max(3, Math.floor(w / 3))
+      return (
+        <group>
+          <Bx s={[w, 1.6, d]} p={[0, h - 0.8, 0]} m={cm} />
+          {Array.from({ length: nk }, (_, i) => {
+            const x = -w / 2 + 1.5 + i * ((w - 3) / (nk - 1))
+            return (<group key={i}><Bx s={[0.9, h * 0.3, 0.7]} p={[x, h - h * 0.15, d / 2 + 0.3]} m={DARK(basic)} /><Bx s={[1.1, h * 0.65, 0.15]} p={[x, h * 0.35, d / 2 + 0.3]} m={metalM('chrome', basic)} /></group>)
+          })}
+        </group>
+      )
+    }
+    case 'books': {
+      const cols = ['#8c3b2f', '#2f4a5e', '#d9c9a3', '#3e5446']
+      return (
+        <group>
+          {cols.map((c, i) => <Bx key={i} s={[w * 0.2, h * (0.82 + (i % 2) * 0.15), d]} p={[-w * 0.36 + i * w * 0.22, h * (0.41 + (i % 2) * 0.075), 0]} m={M({ color: c, rough: 0.8, basic })} />)}
+        </group>
+      )
+    }
+    case 'soap':
+      return (
+        <group>
+          <Cy rad={1.2} h={h * 0.75} p={[-w * 0.25, h * 0.375, 0]} m={cm} />
+          <Cy rad={0.25} h={h * 0.25} p={[-w * 0.25, h * 0.87, 0]} m={metalM('black', basic)} />
+          <Bx s={[w * 0.45, 0.4, d * 0.8]} p={[w * 0.22, 0.2, 0]} m={metalM('nickel', basic)} />
+          <Bx s={[w * 0.4, 1.4, d * 0.6]} p={[w * 0.22, 1.1, 0]} m={M({ color: '#e3c27a', rough: 1, basic })} />
+        </group>
+      )
     case 'rail':
       return (<group><Cy rad={0.4} h={w} p={[0, h * 0.7, d * 0.6]} r={[0, 0, Math.PI / 2]} m={metalM(p.finish || 'black', basic)} />{Array.from({ length: 5 }, (_, i) => <Bx key={i} s={[0.3, h * 0.7, 0.3]} p={[-w * 0.4 + i * w * 0.2, h * 0.35, d * 0.6]} m={metalM(p.finish || 'black', basic)} />)}<Bx s={[1, 1, d * 0.6]} p={[-w * 0.45, h * 0.7, d * 0.3]} m={metalM(p.finish || 'black', basic)} /><Bx s={[1, 1, d * 0.6]} p={[w * 0.45, h * 0.7, d * 0.3]} m={metalM(p.finish || 'black', basic)} /></group>)
     default:
@@ -994,8 +1337,32 @@ export function Furniture({ it, basic }) {
     const wick = M({ color: p.color || '#b09a78', rough: 0.95, basic, tex: { kind: 'rug', a: p.color || '#b09a78', b: '#8b7655', rx: 3, ry: 2 } })
     return (<group><Bx s={[w, h - 2, d]} p={[0, (h - 2) / 2, 0]} m={wick} /><Bx s={[w + 0.6, 2, d + 0.6]} p={[0, h - 1, 0]} m={wick} /></group>)
   }
+  if (p.model === 'pouf') {
+    const knit = M({ color: p.color || '#c9993b', rough: 0.95, basic, tex: { kind: 'rug', a: p.color || '#c9993b', b: '#5a4a30', rx: 3, ry: 2 } })
+    return (<group><mesh geometry={CYL} scale={[w, h - 2, d]} position={[0, (h - 2) / 2, 0]} material={knit} castShadow receiveShadow /><Sp s={[w, 4, d]} p={[0, h - 2, 0]} m={knit} /></group>)
+  }
   const tm = woodM(p.top || 'walnut', basic, w, d, 0.4)
   const fm = woodM(p.frame || 'black', basic, 4, h)
+  if (p.model === 'coffee-round') {
+    // A thick round top on a drum base (stone coffee table look).
+    return (
+      <group>
+        <mesh geometry={CYL} scale={[w, 2, d]} position={[0, h - 1, 0]} material={tm} castShadow receiveShadow />
+        <mesh geometry={CYL} scale={[w * 0.55, h - 2, d * 0.55]} position={[0, (h - 2) / 2, 0]} material={fm} castShadow receiveShadow />
+      </group>
+    )
+  }
+  if (p.model === 'console') {
+    return (
+      <group>
+        <Bx s={[w, 1.4, d]} p={[0, h - 0.7, 0]} m={tm} />
+        <Bx s={[w - 3, 1, d - 2]} p={[0, 6, 0]} m={tm} />
+        {[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz], i) => <Bx key={i} s={[1, h - 1.4, 1]} p={[sx * (w / 2 - 1), (h - 1.4) / 2, sz * (d / 2 - 1)]} m={fm} />)}
+        <Cy rad={2.5} h={9} p={[-w * 0.3, h + 4.5, 0]} m={M({ color: '#3f6a7c', rough: 0.4, basic })} />
+        <Bx s={[8, 2.5, 6]} p={[w * 0.25, h + 1.25, 0]} m={M({ color: '#d9c9a3', rough: 0.8, basic })} />
+      </group>
+    )
+  }
   if (p.model === 'side') {
     return (
       <group>
@@ -1068,7 +1435,7 @@ export const ItemModel = React.memo(function ItemModel({ it, ct, basic, lighting
     case 'light': return <LightFixture it={it} basic={basic} lighting={lighting} shadows={shadows} />
     case 'storage': return <Storage it={it} basic={basic} />
     case 'rug': return <Rug it={it} basic={basic} />
-    case 'decor': return it.props.model === 'floorlamp' ? <FloorLamp it={it} basic={basic} /> : <Decor it={it} basic={basic} />
+    case 'decor': return it.props.model === 'floorlamp' ? <FloorLamp it={it} basic={basic} /> : it.props.model === 'basket' ? <Basket it={it} basic={basic} /> : <Decor it={it} basic={basic} />
     case 'sofa': return <Sofa it={it} basic={basic} />
     case 'bed': return <Bed it={it} basic={basic} />
     case 'bath': return <BathFixture it={it} basic={basic} />

@@ -4,10 +4,11 @@ import {
   snapPosition, canPlace, clampToRoom, surfaceBelow, ridersOf, findFreeSpot, suggestDining, suggestBanquette,
   chairSlots, chairsAt, normDeg, aabb, inBounds, collides, pathClear,
 } from './geometry.js'
-import { buildSpace, insideSpace, defaultHouse, KITCHEN_ORIGIN, roomAt, turnBlock, legacyKitchen, wallPieces, sideLine } from './house.js'
+import { buildSpace, insideSpace, defaultHouse, OLD_KITCHEN, KITCHEN_ORIGIN, roomAt, turnBlock, legacyKitchen, wallPieces, sideLine } from './house.js'
 
-const LS_STATE = 'kd:v9:state'
+export const LS_STATE = 'kd:v9:state'
 const LS_DESIGNS = 'kd:v9:designs'
+export const LS_CRASH = 'kd:v9:crash-backup'
 const LS_OLD_STATE = 'kd:v2:state'
 const LS_OLD_DESIGNS = 'kd:v2:designs'
 const MAX_HISTORY = 120
@@ -66,22 +67,215 @@ function blankDesign(name, items, house = defaultHouse()) {
 
 const photoItems = (house) => [...offsetItems(legacyKitchen({ w: 144, d: 120 }, layoutAsPhotographed()).items, KITCHEN_ORIGIN), ...houseItems(house)]
 
+/**
+ * The kitchen was first modelled 10' wide x 12' deep (sink wall 12'). Measured, it is 9.3' wide x 10.16' deep
+ * (111.6" x 121.92"): fridge/pantry wall (south) 9.3', sink/window wall (west) 10.16'.
+ * upgradeKitchen converts a design made at an older size, once (kitchenFix = KITCHEN_FIX):
+ *  - rooms still at their old default place/size move to the new default;
+ *  - kitchen items on the sink wall and the fridge wall stay in their corner; everything else moves with the
+ *    open east side; anything left poking through a wall is pulled back inside;
+ *  - a design from the very first size also has its wall runs re-packed to fit.
+ * A kitchen resized by hand is left alone.
+ */
+const KITCHEN_FIX = 5
+// house sizes used by kitchenFix 1, 2 and 3 (the bathroom then took the kitchen's width and was 87" deep)
+const PAST_SIZES = [{ kw: 144, kd: 120 }, { kw: 148.8, kd: 126 }, { kw: 111.6, kd: 121.92 }].map((s) => ({ ...s, bw: s.kw, bd: 87, oldLiving: true }))
+// kitchenFix 4: measured kitchen and bathroom, living room not yet measured (fix 5 sets it to 123" x 216")
+const FIX4_SIZE = { kw: 111.6, kd: 121.92, bw: 104.4, bd: 60, oldLiving: true }
+const NAMED_OPENINGS = ['win1', 'kopen', 'landopen', 'landhall', 'sidedoor', 'lrwin', 'frontdoor', 'hallopen', 'hallhole', 'dbath', 'dbed1', 'dmaster', 'dbed2']
+const near = (a, b) => Math.abs(a - b) < 0.5
+export function upgradeKitchen(design) {
+  if (!design?.house || (design.kitchenFix || 0) >= KITCHEN_FIX) return design
+  const done = { ...design, kitchenFix: KITCHEN_FIX }
+  const k0 = design.house.rooms.find((r) => r.id === 'kitchen')
+  const is = (s) => k0 && near(k0.w, s.kw) && near(k0.d, s.kd)
+  if (!design.kitchenFix && is(OLD_KITCHEN)) return refitKitchen(done, OLD_KITCHEN, true)
+  // only the living room changed since fix 4; rooms still at their fix-4 default move, the rest stay as they are
+  if (design.kitchenFix === 4) return refitKitchen(done, FIX4_SIZE, false)
+  const past = PAST_SIZES.find(is)
+  if (past) return refitKitchen(done, past, false)
+  return done // already resized by hand
+}
+
+function refitKitchen(design, from, repack) {
+  const done = design
+  const oldRooms = Object.fromEntries(defaultHouse(from).rooms.map((r) => [r.id, r]))
+  const newRooms = Object.fromEntries(defaultHouse().rooms.map((r) => [r.id, r]))
+  const same = (a, b) => ['x', 'y', 'w', 'd'].every((k) => near(a[k], b[k]))
+  const moved = [] // [old room, new room]
+  const rooms = design.house.rooms.map((r) => {
+    const o = oldRooms[r.id], n = newRooms[r.id]
+    if (!o || !n || !same(r, o)) return r
+    const byId = Object.fromEntries(n.openings.filter((x) => NAMED_OPENINGS.includes(x.id)).map((x) => [x.id, x]))
+    const len = (x) => (x.side === 'N' || x.side === 'S' ? n.w : n.d)
+    const openings = (r.openings || []).map((x) => (byId[x.id] ? { ...x, pos: byId[x.id].pos, width: byId[x.id].width } : x))
+      .map((x) => (x.pos + x.width > len(x) ? { ...x, pos: Math.max(0, len(x) - x.width - 6) } : x)) // keep windows/doors on a shorter wall
+    const next = { ...r, x: n.x, y: n.y, w: n.w, d: n.d, openings }
+    moved.push([r, next])
+    return next
+  })
+  const inRoom = (it, r) => it.x >= r.x - 0.5 && it.x <= r.x + r.w + 0.5 && it.y >= r.y - 0.5 && it.y <= r.y + r.d + 0.5
+  const kitIds = new Set()
+  const homeOf = {} // item id -> its (resized) room, for pulling items back inside
+  let items = design.items.map((it) => {
+    const pair = moved.find(([o]) => inRoom(it, o))
+    if (!pair) return it
+    const [o, n] = pair
+    const kit = o.id === 'kitchen'
+    if (kit) kitIds.add(it.id)
+    if (!near(o.w, n.w) || !near(o.d, n.d)) homeOf[it.id] = n.id
+    // a tub that ran wall to wall is cut to the new wall length
+    if (it.type === 'bathtub') {
+      const along = normDeg(it.rot) % 180 === 90 ? [o.d, n.d] : [o.w, n.w]
+      if (it.w >= along[0] - 1 && along[1] < it.w) it = { ...it, w: along[1] }
+    }
+    const onWest = kit && it.x - o.x < 34, onSouth = kit && o.y + o.d - it.y < 34
+    // kitchen: wall runs stay in the sink/fridge corner, everything else moves with the open east side
+    const x = onWest || onSouth || it.x < o.x + o.w / 2 ? it.x + (n.x - o.x) : it.x + (n.x + n.w - o.x - o.w)
+    const y = onWest || it.y >= o.y + o.d / 2 ? it.y + (n.y + n.d - o.y - o.d) : it.y + (n.y - o.y)
+    return { ...it, x, y }
+  })
+  const k = rooms.find((r) => r.id === 'kitchen')
+  // sink wall (west): if the run of base cabinets/appliances is now longer than the wall, take the
+  // difference out of a filler and close the run up from the corner; things on or above each piece move with it
+  if (!repack) {
+    const westOf = (i) => kitIds.has(i.id) && i.x - k.x < 34
+    const run = items.filter((i) => westOf(i) && normDeg(i.rot) === 90 && i.mount === 'floor' && i.z < 20 &&
+      ['cabinet', 'range', 'dishwasher', 'fridge'].includes(i.kind)).sort((a, b) => b.y - a.y)
+    const over = run.reduce((s, i) => s + i.w, 0) - k.d
+    const filler = run.filter((i) => i.type === 'base-filler').sort((a, b) => b.w - a.w)[0]
+    if (over > 0.5 && filler && filler.w >= over) {
+      const nw = Math.round((filler.w - over) * 2) / 2
+      const span = (i) => [i.y - i.w / 2, i.y + i.w / 2]
+      const move = {}
+      let cur = k.y + k.d
+      for (const i of run) {
+        if (i.id === filler.id && nw < 1) { move[i.id] = { remove: true, dy: 0 }; continue }
+        const w = i.id === filler.id ? nw : i.w
+        move[i.id] = { y: cur - w / 2, w, dy: cur - w / 2 - i.y }
+        cur -= w
+      }
+      const riders = {}
+      for (const i of items) {
+        if (move[i.id] || !westOf(i)) continue
+        const host = run.find((h) => { const [a, b] = span(h); return i.y >= a - 0.5 && i.y <= b + 0.5 })
+        if (host && !move[host.id].remove) riders[i.id] = move[host.id].dy
+      }
+      items = items.flatMap((i) => {
+        const m = move[i.id]
+        if (m?.remove) return []
+        if (m) return [{ ...i, y: m.y, w: m.w }]
+        if (riders[i.id] != null) return [{ ...i, y: i.y + riders[i.id] }]
+        return [i]
+      })
+    }
+  }
+  // pull kitchen items that now poke through a wall back inside (done last)
+  const roomById = Object.fromEntries(rooms.map((r) => [r.id, r]))
+  const inside = (list) => list.map((i) => {
+    const r = kitIds.has(i.id) ? k : roomById[homeOf[i.id]]
+    if (!r) return i
+    const side = normDeg(i.rot) % 180 === 90
+    const hx = Math.min((side ? i.d : i.w) / 2, r.w / 2), hy = Math.min((side ? i.w : i.d) / 2, r.d / 2)
+    const x = Math.min(Math.max(i.x, r.x + hx), r.x + r.w - hx), y = Math.min(Math.max(i.y, r.y + hy), r.y + r.d - hy)
+    return x === i.x && y === i.y ? i : { ...i, x, y }
+  })
+  if (!repack || !near(k.w, newRooms.kitchen.w)) return { ...done, house: { ...design.house, rooms }, items: inside(items) }
+  // re-pack the sink wall (west), from the corner up: sink, dishwasher, pull-out (if it fits), range
+  const west = items.filter((i) => kitIds.has(i.id) && normDeg(i.rot) === 90 && i.x - k.x < 34)
+  const find = (f) => west.find(f)
+  const sink = find((i) => i.type === 'base-sink'), dw = find((i) => i.type === 'dishwasher')
+  const range = find((i) => i.type.startsWith('range')), hood = find((i) => i.type.startsWith('hood'))
+  const filler = find((i) => i.type === 'base-filler')
+  const topBase = find((i) => i.kind === 'cabinet' && /^base-(1door|2door|drawers)/.test(i.type) && i.y - k.y < 30)
+  const knife = find((i) => i.type === 'knife-block'), blender = find((i) => i.type === 'blender')
+  const pos = {}
+  if (sink && dw) {
+    pos[dw.id] = { y: sink.y - sink.w / 2 - dw.w / 2 }
+    let top = pos[dw.id].y - dw.w / 2 // the free stretch of wall runs from k.y to here
+    if (knife) pos[knife.id] = { y: pos[dw.id].y }
+    if (range) {
+      const fits = filler && top - k.y >= range.w + filler.w
+      if (fits) {
+        pos[filler.id] = { y: top - filler.w / 2 }
+        if (knife) pos[knife.id] = { y: top - filler.w / 2 }
+        top -= filler.w
+      }
+      const ry = top - range.w / 2
+      pos[range.id] = { y: ry }
+      if (hood) pos[hood.id] = { y: ry }
+      const gap = ry - range.w / 2 - k.y
+      if (filler && !fits) pos[filler.id] = gap >= 3 ? { y: k.y + gap / 2, w: Math.round(gap * 2) / 2, name: 'Filler' } : { remove: true }
+    }
+  }
+  items = items.flatMap((i) => (pos[i.id]?.remove ? [] : pos[i.id] ? [{ ...i, ...pos[i.id] }] : [i]))
+  // fridge wall (south): if the run is longer than the wall, narrow its widest plain base cabinet and close the gap
+  const southWall = (i) => kitIds.has(i.id) && normDeg(i.rot) === 180 && k.y + k.d - i.y < 34
+  const runOf = () => items.filter((i) => southWall(i) && i.mount === 'floor' && i.z < 20 && ['cabinet', 'fridge', 'range', 'dishwasher'].includes(i.kind))
+  let run = runOf()
+  let end = Math.max(k.x, ...run.map((i) => i.x + i.w / 2))
+  const over = end - (k.x + k.w)
+  if (over > 0.5) {
+    const plain = run.filter((i) => /^base-(1door|2door)$/.test(i.type)).sort((a, b) => b.w - a.w)[0]
+    const widths = (catalogByType[plain?.type]?.widths || []).filter((w) => plain && w <= plain.w - over).sort((a, b) => b - a)
+    if (plain && widths.length) {
+      const dw = widths[0] - plain.w // negative
+      const cut = plain.x + plain.w / 2
+      const shifts = (i) => (i.mount === 'wall' ? i.x - i.w / 2 >= cut - 0.5 : i.x > cut)
+      items = items.map((i) => (i.id === plain.id ? { ...i, w: widths[0], x: i.x + dw / 2 } : southWall(i) && shifts(i) ? { ...i, x: i.x + dw } : i))
+      // wall cabinets above that now overlap the next one get narrower
+      const upper = items.filter((i) => southWall(i) && i.mount === 'wall' && i.kind === 'cabinet').sort((a, b) => a.x - b.x)
+      const trim = {}
+      for (let j = 0; j + 1 < upper.length; j++) {
+        const a = upper[j], b = upper[j + 1], lap = a.x + a.w / 2 - (b.x - b.w / 2)
+        if (lap > 0.5 && a.w - lap >= 9) trim[a.id] = { w: a.w - lap, x: a.x - lap / 2 }
+      }
+      items = items.map((i) => (trim[i.id] ? { ...i, ...trim[i.id] } : i))
+      // things standing on the counter that now bump into the next one slide left
+      const counter = items.filter((i) => southWall(i) && i.mount === 'counter').sort((a, b) => b.x - a.x)
+      const slide = {}
+      for (let j = 1; j < counter.length; j++) {
+        const right = counter[j - 1], left = counter[j]
+        const rl = (slide[right.id] ?? right.x) - right.w / 2, lap = left.x + left.w / 2 - rl
+        if (lap > 0.25) slide[left.id] = Math.max(k.x + left.w / 2, left.x - lap)
+      }
+      items = items.map((i) => (slide[i.id] != null ? { ...i, x: slide[i.id] } : i))
+      run = runOf()
+      end = Math.max(k.x, ...run.map((i) => i.x + i.w / 2))
+    }
+  }
+  // the base cabinet that stood beside the range goes to the free end of the fridge wall, or out if there's no room
+  if (topBase && sink && dw) {
+    const tb = items.find((i) => i.id === topBase.id)
+    const free = tb && !run.includes(tb) && end + tb.w <= k.x + k.w + 0.5
+    if (free) {
+      const y = k.y + k.d - tb.d / 2
+      items = items.map((i) => (i.id === tb.id ? { ...i, x: end + tb.w / 2, y, rot: 180 } : blender && i.id === blender.id ? { ...i, x: end + tb.w / 2, y: y + 2, rot: 180 } : i))
+    } else if (tb && !run.includes(tb)) {
+      items = items.filter((i) => i.id !== tb.id && i.id !== blender?.id)
+    }
+  }
+  return { ...done, house: { ...design.house, rooms }, items: inside(items) }
+}
+
 function seedDesigns() {
-  const house = defaultHouse()
-  const a = blankDesign('Layout A — current kitchen', photoItems(house), house)
+  const oldHouse = defaultHouse(OLD_KITCHEN)
+  const a = upgradeKitchen(blankDesign('Layout A — current kitchen', photoItems(oldHouse), oldHouse))
+  const house = a.house
   const va = viewOf(a, ['kitchen'])
   const bq = suggestBanquette(va)
-  const b = blankDesign('Layout B — banquette for six', bq ? mergeView(a, va, bq.items) : a.items, structuredClone(house))
+  const b = { ...blankDesign('Layout B — banquette for six', bq ? mergeView(a, va, bq.items) : a.items, structuredClone(house)), kitchenFix: KITCHEN_FIX }
   const rd = suggestDining(va)
-  const c = blankDesign('Layout C — freestanding table for six', rd ? mergeView(a, va, rd.items) : a.items, structuredClone(house))
+  const c = { ...blankDesign('Layout C — freestanding table for six', rd ? mergeView(a, va, rd.items) : a.items, structuredClone(house)), kitchenFix: KITCHEN_FIX }
   const now = Date.now()
   return [a, b, c].map((d, i) => ({ id: d.id, name: d.name, updatedAt: now - i, data: structuredClone(d), versions: [] }))
 }
 
 /** A one-room kitchen design (v2) becomes a whole-house design: the old room is the kitchen. */
 export function migrateDesign(d) {
-  if (!d || d.house) return d
-  const house = defaultHouse()
+  if (!d) return d
+  if (d.house) return upgradeKitchen(d)
+  const house = defaultHouse(OLD_KITCHEN)
   const k = house.rooms[0]
   const r = d.room || {}
   Object.assign(k, {
@@ -99,14 +293,30 @@ export function migrateDesign(d) {
   if (r.openings) k.openings = turned.room.openings
   const { room, ...rest } = d
   void room
-  return { ...rest, house, items: [...offsetItems(turned.items, KITCHEN_ORIGIN), ...houseItems(house)] }
+  return upgradeKitchen({ ...rest, house, items: [...offsetItems(turned.items, KITCHEN_ORIGIN), ...houseItems(house)] })
+}
+const fixSaved = (list) => {
+  let fresh = null
+  return list.map((e) => {
+    // a starter layout that was never re-saved (no versions) is rebuilt for the current kitchen instead of squeezed
+    // (only for designs from before the kitchen was measured: later ones may hold edits and are converted instead)
+    if (!e.versions?.length && (e.data?.kitchenFix || 0) < 4 && /^Layout [ABC] — /.test(e.name)) {
+      fresh = fresh || seedDesigns()
+      const f = fresh.find((s) => s.name === e.name)
+      if (f) return { ...e, data: { ...f.data, id: e.data.id ?? e.id, name: e.name } }
+    }
+    return { ...e, data: upgradeKitchen(e.data), versions: (e.versions || []).map((v) => ({ ...v, data: upgradeKitchen(v.data) })) }
+  })
 }
 
 function load() {
   try {
     const designs = JSON.parse(localStorage.getItem(LS_DESIGNS) || 'null')
     const state = JSON.parse(localStorage.getItem(LS_STATE) || 'null')
-    if (designs && designs.length && state?.design?.house) return { designs, design: state.design, ui: state.ui || {} }
+    if (state?.design?.house) {
+      // designs saved before the kitchen was corrected to 12' x 10' are converted once (see upgradeKitchen)
+      return { designs: designs && designs.length ? fixSaved(designs) : seedDesigns(), design: upgradeKitchen(state.design), ui: state.ui || {} }
+    }
   } catch (e) { console.warn('Could not read saved designs', e) }
   // bring forward designs saved by the kitchen-only version
   try {
@@ -589,6 +799,8 @@ export const useStore = create((set, get) => ({
       const st = session.start[i.id]
       let [x, y] = clampToRoom(i, st.x + ax, st.y + ay, view.room)
       const m = { ...i, x, y }
+      // dropped into a cabinet's appliance hole: turn it to face the same way as the cabinet
+      if (snapped.rot != null && session.ids.length === 1) m.rot = snapped.rot
       if (i.mount === 'counter' && session.ids.length === 1) m.z = surfaceBelow(m, x, y, others, design)
       return m
     })
@@ -641,7 +853,32 @@ export const useStore = create((set, get) => ({
   },
 
   // ---------- saved designs ----------
-  _persistDesigns: (designs) => { try { localStorage.setItem(LS_DESIGNS, JSON.stringify(designs)) } catch (e) { console.warn(e) } },
+  /**
+   * Write the saved designs to the browser. If storage is full, drop the oldest saved
+   * versions (never the designs themselves) until it fits. Returns false if it still can't.
+   */
+  _persistDesigns: (designs) => {
+    let keep = MAX_VERSIONS
+    for (;;) {
+      const list = keep === MAX_VERSIONS ? designs : designs.map((d) => ({ ...d, versions: d.versions.slice(0, keep) }))
+      try {
+        localStorage.setItem(LS_DESIGNS, JSON.stringify(list))
+        markChanged()
+        if (keep !== MAX_VERSIONS) {
+          set({ designs: list })
+          get().notify(`Browser storage was full, so older saved versions were trimmed to ${keep} per design.`, 'warn')
+        }
+        return true
+      } catch (e) {
+        console.warn(e)
+        if (keep === 0) {
+          get().notify('Could not save: browser storage is full. Export the design (JSON) or delete old designs.', 'warn')
+          return false
+        }
+        keep = Math.floor(keep / 2)
+      }
+    }
+  },
   saveDesign: () => {
     const s = get()
     const now = Date.now()
@@ -652,16 +889,14 @@ export const useStore = create((set, get) => ({
       designs = s.designs.map((d) => (d.id === s.design.id ? { ...d, name: s.design.name, updatedAt: now, data: s.design, versions } : d))
     } else designs = [{ id: s.design.id, name: s.design.name, updatedAt: now, data: s.design, versions: [] }, ...s.designs]
     set({ designs, dirty: false })
-    s._persistDesigns(designs)
-    s.notify(`Saved “${s.design.name}”.`, 'ok')
+    if (s._persistDesigns(designs)) s.notify(`Saved “${s.design.name}”.`, 'ok')
   },
   saveAs: (name) => {
     const s = get()
     const design = { ...structuredClone(s.design), id: uid(), name }
     const designs = [{ id: design.id, name, updatedAt: Date.now(), data: design, versions: [] }, ...s.designs]
     set({ design, designs, dirty: false, past: [], future: [] })
-    s._persistDesigns(designs)
-    s.notify(`Saved as “${name}”.`, 'ok')
+    if (s._persistDesigns(designs)) s.notify(`Saved as “${name}”.`, 'ok')
   },
   openDesign: (id) => {
     const s = get()
@@ -699,8 +934,8 @@ export const useStore = create((set, get) => ({
   },
   newDesign: (name, from = 'current') => {
     const s = get()
-    const house = defaultHouse()
-    const base = from === 'photo' ? blankDesign(name, photoItems(house), house) : { ...structuredClone(s.design), id: uid(), name }
+    const oldHouse = defaultHouse(OLD_KITCHEN)
+    const base = from === 'photo' ? { ...upgradeKitchen(blankDesign(name, photoItems(oldHouse), oldHouse)), id: uid(), name } : { ...structuredClone(s.design), id: uid(), name }
     const designs = [{ id: base.id, name, updatedAt: Date.now(), data: base, versions: [] }, ...s.designs]
     set({ design: base, designs, selection: [], past: [], future: [], dirty: false, modal: null }); s._persistDesigns(designs)
   },
@@ -713,18 +948,94 @@ export const useStore = create((set, get) => ({
     set({ design, designs, selection: [], past: [], future: [], dirty: false, modal: null }); s._persistDesigns(designs)
     s.notify(`Imported “${design.name}”.`, 'ok')
   },
-  resetAll: () => { for (const k of [LS_DESIGNS, LS_STATE, LS_OLD_DESIGNS, LS_OLD_STATE]) localStorage.removeItem(k); location.reload() },
+  /**
+   * Called by the crash screen: step back one change and clear anything transient
+   * (selection, open dialogs, drag in progress) so the app can draw again.
+   */
+  recover: () => set((s) => {
+    const prev = s.past.length ? s.past[s.past.length - 1] : s.design
+    return {
+      design: prev, past: s.past.slice(0, -1), future: prev === s.design ? s.future : [s.design, ...s.future],
+      selection: [], wall: null, hover: null, pending: null, guides: [], modal: null, measure: null, dirty: true,
+      ui: { ...s.ui, walk: false, tool: 'select' },
+    }
+  }),
+  resetAll: async () => {
+    for (const k of [LS_DESIGNS, LS_STATE, LS_OLD_DESIGNS, LS_OLD_STATE, LS_SAVED_AT]) localStorage.removeItem(k)
+    // empty the save file too, or the next start would load the old designs back from it
+    await postFile({ savedAt: Date.now(), state: null, designs: [] })
+    location.reload()
+  },
 }))
 
 // autosave the working copy + preferences
 let saveTimer = null
+let warnedAutosave = false
 useStore.subscribe((s, prev) => {
   if (s.design === prev.design && s.ui === prev.ui) return
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
-    try { localStorage.setItem(LS_STATE, JSON.stringify({ design: useStore.getState().design, ui: useStore.getState().ui })) } catch (e) { console.warn(e) }
+    try {
+      localStorage.setItem(LS_STATE, JSON.stringify({ design: useStore.getState().design, ui: useStore.getState().ui }))
+      warnedAutosave = false
+    } catch (e) {
+      console.warn(e)
+      if (!warnedAutosave) { warnedAutosave = true; useStore.getState().notify('Autosave failed: browser storage is full. Delete old designs or export this one.', 'warn') }
+    }
+    markChanged()
   }, 400)
 })
+
+// ---------- Save file on disk ----------
+// Browser storage alone is not safe: a preview pane can be reset, and another port or browser has its own storage.
+// So every change is also written to kitchen-designer/saved-designs.json by the dev server (see vite.config.js).
+// On start, whichever copy is newer (browser or file) wins.
+const LS_SAVED_AT = 'kd:v9:savedAt'
+let fileReady = false
+let fileTimer = null
+let warnedFile = false
+function postFile(data) {
+  return fetch('/api/storage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); warnedFile = false })
+    .catch((e) => {
+      console.warn('Could not write saved-designs.json', e)
+      if (!warnedFile) { warnedFile = true; useStore.getState().notify('Could not write the save file on disk; your work is only in this browser for now.', 'warn') }
+    })
+}
+function pushToFile() {
+  if (!fileReady) { clearTimeout(fileTimer); fileTimer = setTimeout(pushToFile, 500); return }
+  const s = useStore.getState()
+  const savedAt = Number(localStorage.getItem(LS_SAVED_AT)) || Date.now()
+  postFile({ savedAt, state: { design: s.design, ui: s.ui }, designs: s.designs })
+}
+function markChanged() {
+  try { localStorage.setItem(LS_SAVED_AT, String(Date.now())) } catch (e) { void e }
+  clearTimeout(fileTimer)
+  fileTimer = setTimeout(pushToFile, 800)
+}
+fetch('/api/storage')
+  .then((r) => (r.ok ? r.json() : null))
+  .then((file) => {
+    const localAt = Number(localStorage.getItem(LS_SAVED_AT)) || 0
+    const hasLocal = !!(localStorage.getItem(LS_STATE) || localStorage.getItem(LS_DESIGNS))
+    if (file?.savedAt && file.designs?.length && (file.savedAt > localAt || !hasLocal)) {
+      const designs = fixSaved(file.designs)
+      const design = upgradeKitchen(file.state?.design || structuredClone(designs[0].data))
+      const ui = { ...useStore.getState().ui, ...(file.state?.ui || {}) }
+      fileReady = true
+      useStore.setState({ designs, design, ui, past: [], future: [], selection: [], dirty: false, modal: null })
+      try {
+        localStorage.setItem(LS_DESIGNS, JSON.stringify(designs))
+        localStorage.setItem(LS_STATE, JSON.stringify({ design, ui }))
+        localStorage.setItem(LS_SAVED_AT, String(file.savedAt))
+      } catch (e) { console.warn(e) }
+      useStore.getState().notify('Loaded your designs from the save file (saved-designs.json).', 'ok')
+      return
+    }
+    fileReady = true
+    if (hasLocal && localAt >= (file?.savedAt || 0)) pushToFile()
+  })
+  .catch((e) => { console.warn('No save file available', e); fileReady = true })
 
 export const getItem = (id) => useStore.getState().design.items.find((i) => i.id === id)
 /** React hook: the design seen through the rooms in view. */

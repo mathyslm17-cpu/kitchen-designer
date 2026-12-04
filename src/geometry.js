@@ -32,6 +32,114 @@ export function aabb(it) {
 export const hasCountertop = (it) =>
   (it.kind === 'cabinet' && it.props.countertop && !['wall', 'tall'].includes(it.props.sub) && !(it.mount === 'wall')) ||
   (it.kind === 'dishwasher' && it.props.countertop)
+/**
+ * The open appliance hole in a cabinet (sub 'appliance'), as heights measured from the cabinet's own bottom:
+ * { a, b } = floor and ceiling of the hole. Without props.nicheY the hole sits at the top (base microwave cabinet).
+ * Used both to draw the cabinet (models.jsx) and to let a microwave sit inside it.
+ */
+export function nicheRange(it) {
+  const p = it.props || {}
+  if (it.kind !== 'cabinet' || p.sub !== 'appliance' || p.open) return null
+  const toe = it.mount === 'wall' ? 0 : 4
+  const H = it.h - toe
+  const nh = Math.max(6, Math.min(p.nicheH ?? Math.min(17, H * 0.55), H - 1.5))
+  const a = p.nicheY != null ? Math.min(Math.max(toe, toe + p.nicheY), it.h - nh) : it.h - nh
+  return { a, b: a + nh }
+}
+const NICHE_SHELF = 0.75
+const fitsInside = (it) => it.kind === 'microwave' || it.kind === 'small' || isBasket(it)
+/** True if appliance (or basket) `app` sits inside the hole of cabinet `cab` (footprint inside the cabinet, height inside the hole). */
+export function inNiche(app, cab) {
+  if (!fitsInside(app)) return false
+  const n = nicheRange(cab)
+  if (!n) return false
+  const z0 = cab.z + n.a + NICHE_SHELF / 2, z1 = cab.z + n.b
+  if (app.z < z0 - 0.6 || app.z + app.h > z1 + 0.3) return false
+  const ab = corners(app)
+  return ab.every(([x, y]) => { const [lx, lz] = worldToLocal(cab, x, y); return Math.abs(lx) <= cab.w / 2 - 0.5 && Math.abs(lz) <= cab.d / 2 + 0.6 })
+}
+/** If `it` (a microwave) is over a cabinet hole it fits in, that cabinet and the hole's floor height. */
+export function nicheBelow(it, x, y, items) {
+  if (!fitsInside(it)) return null
+  for (const o of items) {
+    if (o.id === it.id || o.hidden) continue
+    const n = nicheRange(o)
+    if (!n || it.h > n.b - n.a - NICHE_SHELF / 2 + 0.3 || it.w > o.w - 1) continue
+    const [lx, lz] = worldToLocal(o, x, y)
+    if (Math.abs(lx) <= o.w / 2 && Math.abs(lz) <= o.d / 2) return { cab: o, z: o.z + n.a + NICHE_SHELF / 2 }
+  }
+  return null
+}
+/**
+ * Where `it` goes in the cabinet hole under (x, y), front flush and facing out. A microwave is centred;
+ * baskets line up side by side: the hole is split into as many equal slots as fit, and the nearest one is used.
+ */
+export function nicheSlot(it, x, y, items) {
+  const nb = nicheBelow(it, x, y, items)
+  if (!nb) return null
+  const c = nb.cab
+  let lx = 0
+  if (isBasket(it)) {
+    const inner = c.w - 1.5
+    const n = Math.max(1, Math.floor(inner / (it.w + 0.5)))
+    const step = inner / n
+    const [px] = worldToLocal(c, x, y)
+    const k = Math.max(0, Math.min(n - 1, Math.floor((px + inner / 2) / step)))
+    lx = -inner / 2 + step * (k + 0.5)
+  }
+  const [wx, wy] = localToWorld(c, lx, c.d / 2 - it.d / 2 - 0.25)
+  return { cab: c, x: wx, y: wy, z: nb.z, rot: c.rot }
+}
+// ---------- Baskets in cube storage shelves ----------
+export const isBasket = (it) => it.kind === 'decor' && it.props?.model === 'basket'
+/** Layout of a cube storage shelf (storage, model 'cubes'): cell sizes, the floor height of each row, the centre of each column. */
+export function cubeGrid(it) {
+  const p = it.props || {}
+  if (it.kind !== 'storage' || p.model !== 'cubes') return null
+  const cols = Math.max(1, p.cols | 0 || 2), rows = Math.max(1, p.rows | 0 || 2)
+  const T = 1.5, t = 0.6
+  const cw = (it.w - 2 * T - (cols - 1) * t) / cols, ch = (it.h - 2 * T - (rows - 1) * t) / rows
+  return {
+    cols, rows, T, t, cw, ch,
+    floors: Array.from({ length: rows }, (_, k) => T + k * (ch + t)),
+    xs: Array.from({ length: cols }, (_, c) => -it.w / 2 + T + c * (cw + t) + cw / 2),
+  }
+}
+/** True if basket `b` sits on one of the floors inside cube shelf `shelf`. */
+export function inCube(b, shelf) {
+  if (!isBasket(b)) return false
+  const g = cubeGrid(shelf)
+  if (!g || b.h > g.ch + 0.3) return false
+  const rel = b.z - shelf.z
+  if (!g.floors.some((f) => Math.abs(rel - f) < 0.6)) return false
+  return corners(b).every(([x, y]) => { const [lx, lz] = worldToLocal(shelf, x, y); return Math.abs(lx) <= shelf.w / 2 + 0.3 && Math.abs(lz) <= shelf.d / 2 + 2 })
+}
+/** The cube shelf a basket is sitting in, if any. */
+export const cubeHost = (b, items) => items.find((o) => o.id !== b.id && inCube(b, o)) || null
+/**
+ * A basket over a cube shelf goes into the cubby nearest to it: the row closest to its current height
+ * (so it stays on the row it is on), the column under it, front flush. Returns null to rest on top instead.
+ */
+export function cubeSlot(it, x, y, items) {
+  if (!isBasket(it)) return null
+  for (const o of items) {
+    if (o.id === it.id || o.hidden) continue
+    const g = cubeGrid(o)
+    if (!g || it.h > g.ch + 0.3 || it.w > g.cw + 0.5) continue
+    const [lx, lz] = worldToLocal(o, x, y)
+    if (Math.abs(lx) > o.w / 2 || Math.abs(lz) > o.d / 2 + 2) continue
+    const rel = it.z - o.z
+    let best = 0
+    for (let k = 1; k < g.rows; k++) if (Math.abs(g.floors[k] - rel) < Math.abs(g.floors[best] - rel)) best = k
+    if (Math.abs(o.h - rel) < Math.abs(g.floors[best] - rel)) return null // it is up on top of the shelf
+    let col = 0
+    for (let c = 1; c < g.cols; c++) if (Math.abs(g.xs[c] - lx) < Math.abs(g.xs[col] - lx)) col = c
+    const fz = it.d <= o.d ? o.d / 2 - it.d / 2 - 0.3 : -o.d / 2 + it.d / 2
+    const [wx, wy] = localToWorld(o, g.xs[col], fz)
+    return { shelf: o, z: o.z + g.floors[best], x: wx, y: wy, rot: o.rot, row: best }
+  }
+  return null
+}
 export function vext(it, design) {
   const t = hasCountertop(it) ? design?.countertop?.thickness ?? 1.5 : 0
   return [it.z, it.z + it.h + t]
@@ -68,6 +176,8 @@ export function exemptPair(a, b) {
 }
 export function collides(a, b, design) {
   if (a.id === b.id || exemptPair(a, b)) return false
+  if (inNiche(a, b) || inNiche(b, a)) return false
+  if (inCube(a, b) || inCube(b, a)) return false
   const [a0, a1] = vext(a, design), [b0, b1] = vext(b, design)
   if (Math.min(a1, b1) - Math.max(a0, b0) <= EPS) return false
   return polyOverlap(corners(a), corners(b)) > EPS
@@ -205,12 +315,24 @@ export function snapPosition(it, x, y, others, design, ui) {
       else if (Math.abs(y + b0.maxY - r.y1) < W) y = r.y1 - b0.maxY
     }
   }
-  ;[x, y] = clampToRoom(it, x, y, space)
-  return { x, y, guides }
+  // Dropping a microwave over a cabinet hole: centre it in the hole, front flush with the cabinet, facing out.
+  const nb = nicheSlot(it, x, y, others)
+  let rot
+  if (nb) { x = nb.x; y = nb.y; rot = nb.rot }
+  // a basket over a cube shelf slides into the nearest cubby
+  const cs = cubeSlot(it, x, y, others)
+  if (cs) { x = cs.x; y = cs.y; rot = cs.rot }
+  ;[x, y] = clampToRoom(rot != null ? { ...it, rot } : it, x, y, space)
+  return { x, y, guides, rot }
 }
 
 /** Height of the surface a counter-mounted item would rest on at (x, y). */
 export function surfaceBelow(it, x, y, items, design) {
+  // A microwave over a cabinet with an appliance hole drops into the hole instead of onto the counter.
+  const nb = nicheBelow(it, x, y, items)
+  if (nb) return nb.z
+  const cs = cubeSlot(it, x, y, items)
+  if (cs) return cs.z
   let best = 0
   for (const o of items) {
     if (o.id === it.id || o.hidden) continue
@@ -231,6 +353,8 @@ export function ridersOf(host, items, design) {
   const t = topOf(host, design)
   return items.filter((o) => {
     if (o.id === host.id || o.mount !== 'counter' || o.locked) return false
+    if (inNiche(o, host)) return true // the microwave in its cabinet hole moves with the cabinet
+    if (inCube(o, host)) return true // and baskets move with their cube shelf
     if (Math.abs(o.z - t) > 1.5) return false
     const [lx, lz] = worldToLocal(host, o.x, o.y)
     return Math.abs(lx) <= host.w / 2 && Math.abs(lz) <= host.d / 2
@@ -753,7 +877,7 @@ export function findFreeSpot(it, items, design, near, roomId) {
   const F = (roomId && space.rooms.find((r) => r.id === roomId)) || (near && space.rooms.find((r) => near.x >= r.x && near.x <= r.x + r.w && near.y >= r.y && near.y <= r.y + r.d)) || space.rooms[0]
   const others = items.filter((o) => !o.hidden)
   if (it.mount === 'ceiling') return { x: near?.x ?? F.x + F.w / 2, y: near?.y ?? F.y + F.d / 2, z: (F.h || space.h) - it.h }
-  if (it.mount === 'counter' && !near) {
+  if (it.mount === 'counter' && !near && !isBasket(it)) { // baskets start on the floor, not on a countertop
     for (const o of others) {
       if (!hasCountertop(o) && o.kind !== 'table') continue
       const t = topOf(o, design)
@@ -771,6 +895,10 @@ export function findFreeSpot(it, items, design, near, roomId) {
     const cand = { ...it, x, y, rot, z }
     ;[cand.x, cand.y] = clampToRoom(cand, x, y, room)
     if (it.mount === 'counter') cand.z = surfaceBelow(cand, cand.x, cand.y, others, design)
+    if (isBasket(it)) { // over a cube shelf or cabinet hole: sit squarely in a slot, not across a divider
+      const sl = cubeSlot(cand, cand.x, cand.y, others) || nicheSlot(cand, cand.x, cand.y, others)
+      if (sl && Math.abs(sl.z - cand.z) < 0.01) { cand.x = sl.x; cand.y = sl.y; cand.rot = sl.rot; rot = sl.rot }
+    }
     if (!canPlace([cand], others, design)) return
     const dd = Math.hypot(cand.x - cx, cand.y - cy)
     if (!best || dd < best.dd) best = { dd, x: cand.x, y: cand.y, rot, z: cand.z }

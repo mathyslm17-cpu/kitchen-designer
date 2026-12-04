@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useStore, useView, LIGHT_PRESETS } from './store.js'
 import { ROOM_TYPES, OPENING_TYPES, SIDE_NAMES, sideLen, roomAt, wallPieces, sideLine } from './house.js'
 import { CATALOG, CATEGORIES, limitsFor, catalogByType } from './catalog.js'
@@ -7,7 +8,7 @@ import {
 } from './materials.js'
 import { Section, Row, Len, Num, Sel, Toggle, Seg, Swatches, Slider, Icon, Thumb } from './controls.jsx'
 import { fmt, fmtArea, fmtDims } from './units.js'
-import { aabb, hasCountertop, tableCapacity, SEATS_REQUIRED, normDeg } from './geometry.js'
+import { aabb, hasCountertop, tableCapacity, SEATS_REQUIRED, normDeg, nicheRange, cubeHost, cubeGrid } from './geometry.js'
 import { kindGroup } from './Scene3D.jsx'
 
 // =====================================================================
@@ -112,6 +113,7 @@ export function Outliner() {
   const select = useStore((s) => s.select)
   const patchItems = useStore((s) => s.patchItems)
   const adv = useStore((s) => s.ui.advancedUnlock)
+  const setUI = useStore((s) => s.setUI)
   const groups = useMemo(() => {
     const g = {}
     for (const it of items) (g[kindGroup(it)] ||= []).push(it)
@@ -127,8 +129,8 @@ export function Outliner() {
             <div key={it.id} className={`ol-row ${selection.includes(it.id) ? 'on' : ''} ${it.hidden ? 'dim' : ''}`} onClick={(e) => select(it.id, e.shiftKey || e.metaKey, true)}>
               <span className="ol-name">{it.name}{it.groupId && <i title="Grouped"> ⧉</i>}</span>
               <button type="button" className="ic" title={it.hidden ? 'Show' : 'Hide'} onClick={(e) => { e.stopPropagation(); patchItems([it.id], { hidden: !it.hidden }, { force: true }) }}>{it.hidden ? Icon.eyeOff : Icon.eye}</button>
-              <button type="button" className={`ic ${it.locked ? 'locked' : ''}`} disabled={it.fixed && !adv} title={it.fixed && !adv ? 'Fixed element — enable “Allow unlocking fixed elements” in Room settings › Advanced' : it.locked ? 'Unlock' : 'Lock'}
-                onClick={(e) => { e.stopPropagation(); patchItems([it.id], { locked: !it.locked }, { force: true }) }}>{it.locked ? Icon.lock : Icon.unlock}</button>
+              <button type="button" className={`ic ${it.locked ? 'locked' : ''}`} title={it.locked ? (it.fixed ? 'Fixed element: click to unlock' : 'Unlock') : 'Lock'}
+                onClick={(e) => { e.stopPropagation(); if (it.fixed && !adv) setUI({ advancedUnlock: true }); patchItems([it.id], { locked: !it.locked }, { force: true }) }}>{it.locked ? Icon.lock : Icon.unlock}</button>
             </div>
           ))}
         </div>
@@ -142,12 +144,15 @@ export function Outliner() {
 // =====================================================================
 const DOOR_STYLES = [{ id: 'shaker', name: 'Shaker' }, { id: 'slab', name: 'Flat slab' }, { id: 'beadboard', name: 'Beadboard' }, { id: 'raised', name: 'Raised panel' }, { id: 'glass', name: 'Glass front' }]
 const HANDLES = [{ id: 'bar', name: 'Bar pull' }, { id: 'knob', name: 'Knob' }, { id: 'cup', name: 'Cup pull' }, { id: 'edge', name: 'Edge pull' }, { id: 'none', name: 'Handleless' }]
+// Mug colours: the id is the colour itself, so the 3D model can use it directly.
+const CUP_COLORS = [['#f4f1ea', 'White'], ['#1f1f20', 'Black'], ['#c9573c', 'Terracotta'], ['#3f6a7c', 'Blue'], ['#7d8c6a', 'Sage'], ['#e3c27a', 'Mustard']].map(([id, name]) => ({ id, name, color: id }))
 const INTERIORS = [{ id: 'shelves', name: 'Adjustable shelves' }, { id: 'dividers', name: 'Shelf + divider' }, { id: 'pullout', name: 'Pull-out baskets' }, { id: 'carousel', name: 'Carousel' }, { id: 'empty', name: 'Empty' }]
 
 function CabinetProps({ it, set, ids }) {
   const p = it.props
   const isBase = hasCountertop({ ...it, props: { ...p, countertop: true } })
-  const cabinetIds = useStore((s) => s.design.items.filter((i) => i.kind === 'cabinet').map((i) => i.id))
+  // useShallow: the selector builds a new array each call; without it zustand sees a change on every render and loops.
+  const cabinetIds = useStore(useShallow((s) => s.design.items.filter((i) => i.kind === 'cabinet').map((i) => i.id)))
   const patchProps = useStore((s) => s.patchProps)
   const notify = useStore((s) => s.notify)
   return (
@@ -174,6 +179,22 @@ function CabinetProps({ it, set, ids }) {
         <Row label="Interior"><Sel value={p.interior} onChange={(interior) => set({ interior })} options={INTERIORS} /></Row>
         <Row label="Shelves"><Num value={p.shelves} min={0} max={8} onChange={(shelves) => set({ shelves })} /></Row>
         {!p.open && p.sub !== 'blind' && <Row label="Show interior"><Toggle checked={p.ajar} onChange={(ajar) => set({ ajar })} title="Opens the doors and drawers in 3D" /></Row>}
+        {!p.open && !['sink', 'island', 'blind'].includes(p.sub) && (
+          <Row label="Open hole">
+            <Toggle
+              checked={p.sub === 'appliance'}
+              title="Opens a hole in this cabinet that a microwave or storage baskets can sit in"
+              onChange={(on) => set(on
+                ? { sub: 'appliance', subWas: p.sub, nicheH: p.nicheH ?? 17, nicheY: p.nicheY ?? (it.mount === 'wall' || p.sub === 'wall' ? 0 : p.sub === 'tall' ? 38 : null) }
+                : { sub: p.subWas || (it.mount === 'wall' ? 'wall' : 'base') })}
+            />
+          </Row>
+        )}
+        {p.sub === 'appliance' && <>
+          <Row label="Hole height"><Num value={Math.round(nicheRange(it).b - nicheRange(it).a)} min={8} max={30} suffix="in" onChange={(nicheH) => set({ nicheH })} /></Row>
+          <Row label="Hole from bottom"><Num value={Math.round(nicheRange(it).a - (it.mount === 'wall' ? 0 : 4))} min={0} max={80} suffix="in" onChange={(nicheY) => set({ nicheY })} /></Row>
+          <p className="hint">Drag a microwave or a storage basket over this cabinet and it drops into the hole. Baskets line up side by side.</p>
+        </>}
         {p.sub === 'island' && <Row label="Seating overhang"><Num value={p.overhang || 0} min={0} max={16} suffix="in" onChange={(overhang) => set({ overhang })} /></Row>}
       </Section>
       {isBase && ids.length === 1 && (
@@ -245,10 +266,10 @@ function KindProps({ it, set, ids, validation, units }) {
     case 'table': return ids.length === 1 ? <TableProps it={it} set={set} validation={validation} units={units} /> : null
     case 'chair': return (
       <Section title="Chair">
-        {!['bench', 'banquette', 'stool'].includes(p.style) && <Row label="Style"><Sel value={p.style} onChange={(style) => set({ style })} options={[{ id: 'windsor', name: 'Windsor' }, { id: 'modern', name: 'Modern' }, { id: 'upholstered', name: 'Upholstered' }]} /></Row>}
+        {!['bench', 'banquette', 'stool', 'barback'].includes(p.style) && <Row label="Style"><Sel value={p.style} onChange={(style) => set({ style })} options={[{ id: 'windsor', name: 'Windsor' }, { id: 'modern', name: 'Modern' }, { id: 'cane', name: 'Cane back' }, { id: 'tulip', name: 'Pedestal (tulip)' }, { id: 'upholstered', name: 'Upholstered' }]} /></Row>}
         <div className="stack"><span className="row-label">Frame</span><Swatches list={WOODS.filter((w) => !w.glass && !w.tex)} value={p.frame} onChange={(frame) => set({ frame })} /></div>
         {p.style !== 'upholstered' && p.style !== 'banquette' && <div className="stack"><span className="row-label">Seat</span><Swatches list={WOODS.filter((w) => !w.glass && !w.tex)} value={p.seat || p.frame} onChange={(seat) => set({ seat })} /></div>}
-        {(p.style === 'upholstered' || p.style === 'banquette') && <div className="stack"><span className="row-label">Fabric</span><Swatches list={FABRICS} value={p.fabric} onChange={(fabric) => set({ fabric })} /></div>}
+        {(p.style === 'upholstered' || p.style === 'banquette' || p.style === 'tulip') && <div className="stack"><span className="row-label">Fabric</span><Swatches list={FABRICS} value={p.fabric} onChange={(fabric) => set({ fabric })} /></div>}
         {validation.chairInfo[it.id] && <p className="hint">Space behind this chair: <b>{fmt(validation.chairInfo[it.id].dist, units)}</b> (18" is comfortable for sitting down).</p>}
       </Section>
     )
@@ -292,7 +313,7 @@ function KindProps({ it, set, ids, validation, units }) {
       <Section title="Material">
         {p.top && <div className="stack"><span className="row-label">Top</span><Swatches list={WOODS} value={p.top} onChange={(top) => set({ top })} /></div>}
         {p.frame && <div className="stack"><span className="row-label">Frame</span><Swatches list={WOODS.filter((w) => !w.glass && !w.tex)} value={p.frame} onChange={(frame) => set({ frame })} /></div>}
-        {p.model === 'ottoman' && <Row label="Colour"><input type="color" value={p.color} onChange={(e) => set({ color: e.target.value })} /></Row>}
+        {(p.model === 'ottoman' || p.model === 'pouf') && <Row label="Colour"><input type="color" value={p.color} onChange={(e) => set({ color: e.target.value })} /></Row>}
       </Section>
     )
     case 'stairs': return (
@@ -320,17 +341,63 @@ function KindProps({ it, set, ids, validation, units }) {
         <div className="stack"><span className="row-label">Colour / wood</span><Swatches list={CABINET_FINISHES} value={p.color} onChange={(color) => set({ color })} custom /></div>
         {p.top && <div className="stack"><span className="row-label">Top</span><Swatches list={WOODS.filter((w) => !w.glass)} value={p.top} onChange={(top) => set({ top })} /></div>}
         {p.shelves != null && <Row label="Shelves"><Num value={p.shelves} min={2} max={8} onChange={(shelves) => set({ shelves })} /></Row>}
+        {p.model === 'cubes' && <Row label="Columns"><Num value={p.cols} min={1} max={6} onChange={(cols) => set({ cols })} /></Row>}
+        {p.model === 'cubes' && <Row label="Rows"><Num value={p.rows} min={1} max={6} onChange={(rows) => set({ rows })} /></Row>}
+        {p.model === 'cubes' && <p className="hint">Drag a basket over this shelf and it slides into the nearest cubby.</p>}
+        {p.cups != null && <Row label="Mugs"><Num value={p.cups} min={0} max={15} onChange={(cups) => set({ cups })} /></Row>}
+        {p.cups != null && <div className="stack"><span className="row-label">Mug colour</span><Swatches list={CUP_COLORS} value={p.cupColor} onChange={(cupColor) => set({ cupColor })} custom /></div>}
       </Section>
     )
+    case 'decor': if (p.model === 'basket') return <BasketProps it={it} set={set} />
+    // falls through for other decorations
     default: return (
       <Section title="Appearance">
         {typeof p.color === 'string' && p.color.startsWith('#') && <Row label="Colour"><input type="color" value={p.color} onChange={(e) => set({ color: e.target.value })} /></Row>}
         {typeof p.color === 'string' && !p.color.startsWith('#') && <div className="stack"><span className="row-label">Material</span><Swatches list={CABINET_FINISHES} value={p.color} onChange={(color) => set({ color })} custom /></div>}
+        {p.model === 'fireplace' && <Row label="Fire lit"><Toggle checked={!!p.on} onChange={(on) => set({ on })} /></Row>}
+        {p.plate && <Row label="Plates"><input type="color" value={p.plate} onChange={(e) => set({ plate: e.target.value })} /></Row>}
         {p.art && <Row label="Artwork"><input type="color" value={p.art} onChange={(e) => set({ art: e.target.value })} /></Row>}
         {p.finish && <Row label="Finish"><Sel value={p.finish} onChange={(finish) => set({ finish })} options={[...METALS, ...APPLIANCE_FINISHES.filter((a) => !METALS.find((m) => m.id === a.id))]} /></Row>}
       </Section>
     )
   }
+}
+
+const BASKET_COLORS = [
+  ['#c79a5b', 'Natural wicker'], ['#a88655', 'Water hyacinth'], ['#d8c39a', 'Paper rope'], ['#b98a52', 'Honey rattan'],
+  ['#4a3324', 'Dark rattan'], ['#9a958c', 'Grey wash'], ['#e6dfcf', 'White'], ['#2a2623', 'Black'], ['#d9a38f', 'Pink'], ['#7d8c6a', 'Sage'],
+].map(([id, name]) => ({ id, name, color: id }))
+
+function BasketProps({ it, set }) {
+  const p = it.props
+  const items = useStore((s) => s.design.items)
+  const patchItems = useStore((s) => s.patchItems)
+  const notify = useStore((s) => s.notify)
+  const shelf = cubeHost(it, items)
+  const g = shelf && cubeGrid(shelf)
+  const row = g ? g.floors.findIndex((f) => Math.abs(it.z - shelf.z - f) < 0.6) : -1
+  const toRow = (k) => {
+    if (patchItems([it.id], { z: shelf.z + g.floors[k] }) === false) notify('Something is already in that spot.', 'warn')
+  }
+  return (
+    <Section title="Basket">
+      <div className="stack"><span className="row-label">Colour</span><Swatches list={BASKET_COLORS} value={p.color} onChange={(color) => set({ color })} custom /></div>
+      <Row label="Weave"><Seg value={p.weave} onChange={(weave) => set({ weave })} options={[{ id: 'fine', name: 'Fine' }, { id: 'chunky', name: 'Chunky' }]} /></Row>
+      <Row label="Shape"><Seg value={p.shape} onChange={(shape) => set({ shape })} options={[{ id: 'box', name: 'Square' }, { id: 'round', name: 'Round' }]} /></Row>
+      <Row label="Handles"><Sel value={p.handles} onChange={(handles) => set({ handles })} options={[{ id: 'front', name: 'Front & back' }, { id: 'sides', name: 'Sides' }, { id: 'none', name: 'None' }]} /></Row>
+      <Row label="Fabric liner"><Toggle checked={!!p.liner} onChange={(liner) => set({ liner })} /></Row>
+      {p.liner && <Row label="Liner colour"><input type="color" value={p.linerColor || '#f1ede4'} onChange={(e) => set({ linerColor: e.target.value })} /></Row>}
+      <Row label="Lid"><Toggle checked={!!p.lid} onChange={(lid) => set({ lid })} /></Row>
+      {!p.lid && <Row label="Inside"><Sel value={p.fill || 'none'} onChange={(fill) => set({ fill })} options={[{ id: 'none', name: 'Empty' }, { id: 'blanket', name: 'Folded blanket' }, { id: 'toys', name: 'Toys' }]} /></Row>}
+      {p.fill === 'blanket' && !p.lid && <Row label="Blanket colour"><input type="color" value={p.fillColor || '#d8cfbf'} onChange={(e) => set({ fillColor: e.target.value })} /></Row>}
+      {g && row >= 0 && (
+        <Row label="Shelf row">
+          <Seg value={String(row)} onChange={(v) => toRow(Number(v))} options={g.floors.map((_, k) => ({ id: String(k), name: k === 0 ? 'Bottom' : k === g.rows - 1 ? 'Top' : `Row ${k + 1}` }))} />
+        </Row>
+      )}
+      {!g && <p className="hint">Drag it over a cube storage shelf to put it in a cubby.</p>}
+    </Section>
+  )
 }
 
 function AlignTools({ items }) {
@@ -387,9 +454,15 @@ export function Properties({ validation }) {
           {items.length > 1 && <button type="button" className="tb" onClick={items.every((i) => i.groupId && i.groupId === it.groupId) ? st.ungroup : st.group} title="Group / ungroup (⌘G)">{Icon.group}<span>{items.every((i) => i.groupId && i.groupId === it.groupId) ? 'Ungroup' : 'Group'}</span></button>}
           <button type="button" className="tb danger" onClick={st.removeSelected} title="Delete (Del)" disabled={items.every((i) => i.locked)}>{Icon.trash}</button>
         </div>
-        {single && it.fixed && (
-          <div className="note amber">{Icon.lock}<span><b>Fixed element.</b> Position, size and rotation stay as built. Finishes can still be changed.{lockDisabled ? ' To unlock, enable it under Room settings › Advanced.' : ''}</span></div>
-        )}
+        {single && it.fixed && (it.locked ? (
+          <div className="note amber">{Icon.lock}<span><b>Fixed element.</b> Position, size and rotation stay as built. Finishes can still be changed.
+            <button type="button" className="btn wide" style={{ marginTop: 8 }} onClick={() => { st.setUI({ advancedUnlock: true }); st.patchItems([it.id], { locked: false }, { force: true }); st.notify(`${it.name} unlocked. You can now move, resize and rotate it.`, 'ok') }}>{Icon.unlock} Unlock {it.name.toLowerCase()}</button>
+          </span></div>
+        ) : (
+          <div className="note">{Icon.unlock}<span><b>Unlocked.</b> This fixed element can be moved, resized and rotated.
+            <button type="button" className="btn wide" style={{ marginTop: 8 }} onClick={() => st.patchItems([it.id], { locked: true }, { force: true })}>{Icon.lock} Lock it back in place</button>
+          </span></div>
+        ))}
       </div>
 
       {items.length > 1 && <Section title="Align"><AlignTools items={items} /></Section>}

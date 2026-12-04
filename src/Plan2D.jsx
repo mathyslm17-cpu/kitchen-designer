@@ -311,9 +311,11 @@ export default function Plan2D({ design: designProp, readOnly = false, validatio
       }).sort((a, b) => a.w * a.d - b.w * b.d)[0]
       if (under && !st.selection.includes(under.id)) it = under
     }
+    // Shift (or Ctrl/Cmd) + click adds a piece to the selection; pressing a piece that is already selected
+    // keeps the selection so all of it can be dragged together. A Shift-click without dragging removes it again.
     const additive = e.shiftKey || e.metaKey || e.ctrlKey
-    if (!(st.selection.includes(it.id) && !additive)) st.select(it.id, additive, e.altKey)
-    if (additive) return
+    const wasSelected = st.selection.includes(it.id)
+    if (!wasSelected) st.select(it.id, additive, e.altKey)
     const p0 = toPlan(e)
     let session = null, moved = false
     const sx = e.clientX, sy = e.clientY
@@ -327,7 +329,10 @@ export default function Plan2D({ design: designProp, readOnly = false, validatio
       if (!session) return
       const p = toPlan(ev)
       useStore.getState().dragMove(session, p[0] - p0[0], p[1] - p0[1])
-    }, () => { if (session) useStore.getState().dragEnd() })
+    }, () => {
+      if (session) useStore.getState().dragEnd()
+      else if (!moved && additive && wasSelected) useStore.getState().select(it.id, true, e.altKey) // Shift-click on a selected piece: unselect it
+    })
   }
 
   const onBgDown = (e) => {

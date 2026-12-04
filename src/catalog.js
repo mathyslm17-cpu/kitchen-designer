@@ -15,6 +15,11 @@ function C(o) {
   }
 }
 
+/** A woven basket (kind decor, model basket). It rests on what is below it, so mount is 'counter' with z from the floor. */
+function B(type, name, w, d, h, props) {
+  return { type, cat: 'baskets', name, kind: 'decor', mount: 'counter', z: 0, w, d, h, limits: { w: [4, 36], d: [4, 36], h: [3, 36] }, props: { model: 'basket', shape: 'box', handles: 'front', weave: 'fine', liner: false, linerColor: '#f1ede4', lid: false, fill: 'none', ...props } }
+}
+
 export const CATEGORIES = [
   { id: 'cabinets', name: 'Cabinets' },
   { id: 'countertops', name: 'Countertops' },
@@ -23,6 +28,7 @@ export const CATEGORIES = [
   { id: 'chairs', name: 'Chairs' },
   { id: 'lighting', name: 'Lighting' },
   { id: 'storage', name: 'Storage' },
+  { id: 'baskets', name: 'Baskets & bins' },
   { id: 'living', name: 'Living room' },
   { id: 'bedroom', name: 'Bedroom' },
   { id: 'bathroom', name: 'Bathroom' },
@@ -42,9 +48,14 @@ export const CATALOG = [
   C({ type: 'base-drawers', cat: 'cabinets', name: 'Drawer base', w: 18, d: 24, h: 34.5, widths: W_BASE, props: { doors: 0, drawers: 3, interior: 'dividers' } }),
   C({ type: 'base-corner', cat: 'cabinets', name: 'Corner base (blind)', w: 25, d: 25, h: 34.5, widths: [25, 36], props: { sub: 'blind', doors: 0, drawers: 0, interior: 'carousel' } }),
   C({ type: 'base-sink', cat: 'cabinets', name: 'Sink cabinet', w: 36, d: 24, h: 34.5, widths: [30, 33, 36], props: { sub: 'sink', doors: 2, drawers: 0, interior: 'empty', faucetFinish: 'nickel', basin: 'single' } }),
-  C({ type: 'base-appliance', cat: 'cabinets', name: 'Appliance cabinet (microwave)', w: 30, d: 24, h: 34.5, widths: [24, 30], props: { sub: 'appliance', doors: 0, drawers: 1, interior: 'empty' } }),
+  C({ type: 'base-appliance', cat: 'cabinets', name: 'Base cabinet with microwave hole', w: 30, d: 24, h: 34.5, widths: [24, 30], props: { sub: 'appliance', doors: 0, drawers: 1, interior: 'empty' } }),
+  C({ type: 'base-basket', cat: 'cabinets', name: 'Base cabinet with basket cubby', w: 30, d: 24, h: 34.5, widths: [24, 30, 36], props: { sub: 'appliance', doors: 2, drawers: 0, interior: 'empty', nicheY: 0, nicheH: 14.5 } }),
+  C({ type: 'wall-microwave', cat: 'cabinets', name: 'Wall cabinet with microwave hole', mount: 'wall', z: 54, w: 30, d: 16, h: 36, widths: [24, 30], limits: { w: [21, 36], d: [13, 20], h: [24, 42] }, props: { sub: 'appliance', doors: 2, drawers: 0, countertop: false, interior: 'empty', handle: 'knob', nicheY: 0, nicheH: 16 } }),
+  C({ type: 'tall-microwave', cat: 'cabinets', name: 'Tall cabinet with microwave hole', w: 30, d: 24, h: 84, widths: [24, 27, 30], limits: { w: [21, 36], d: [18, 26], h: [60, 96] }, props: { sub: 'appliance', doors: 2, drawers: 2, countertop: false, interior: 'empty', nicheY: 38, nicheH: 17 } }),
   C({ type: 'base-filler', cat: 'cabinets', name: 'Pull-out / filler', w: 9, d: 24, h: 34.5, widths: [6, 9, 12], props: { doors: 1, drawers: 0, handle: 'cup', interior: 'pullout' } }),
   C({ type: 'island', cat: 'cabinets', name: 'Kitchen island', w: 48, d: 26, h: 34.5, widths: [36, 48, 60], limits: { w: [24, 96], d: [18, 48], h: [30, 42] }, props: { sub: 'island', doors: 2, drawers: 2, overhang: 10 } }),
+  C({ type: 'island-butcher', cat: 'cabinets', name: 'Island, butcher-block top', w: 60, d: 30, h: 34.5, widths: [48, 60, 72], limits: { w: [24, 120], d: [18, 48], h: [30, 42] }, props: { sub: 'island', doors: 2, drawers: 2, overhang: 12, color: 'navy', bodyColor: 'navy', topMaterial: 'butcher-block', handleFinish: 'brass' } }),
+  C({ type: 'island-marble', cat: 'cabinets', name: 'Island, marble top', w: 72, d: 36, h: 34.5, widths: [60, 72, 84], limits: { w: [24, 120], d: [18, 48], h: [30, 42] }, props: { sub: 'island', doors: 2, drawers: 3, overhang: 12, color: 'sage', bodyColor: 'sage', topMaterial: 'calacatta', handleFinish: 'brass' } }),
   C({ type: 'tall-pantry', cat: 'cabinets', name: 'Tall pantry', w: 24, d: 24, h: 90, widths: [15, 18, 24, 30], props: { sub: 'tall', doors: 1, drawers: 2, countertop: false, shelves: 4, tiers: 2 } }),
   C({ type: 'tall-pantry-2', cat: 'cabinets', name: 'Tall pantry, 2 doors', w: 30, d: 24, h: 90, widths: [30, 36], props: { sub: 'tall', doors: 2, drawers: 0, countertop: false, shelves: 5, tiers: 1 } }),
   C({ type: 'wall-1door', cat: 'cabinets', name: 'Wall cabinet, 1 door', mount: 'wall', z: 54, w: 15, d: 13, h: 36, widths: [12, 15, 18, 21], props: { sub: 'wall', doors: 1, countertop: false, shelves: 2, handle: 'knob' } }),
@@ -54,6 +65,7 @@ export const CATALOG = [
   C({ type: 'open-base', cat: 'cabinets', name: 'Open shelving base', w: 24, d: 24, h: 34.5, widths: [12, 18, 24, 30], props: { sub: 'base', doors: 0, drawers: 0, open: true, shelves: 2 } }),
   C({ type: 'open-wall', cat: 'cabinets', name: 'Open wall shelving', mount: 'wall', z: 54, w: 30, d: 12, h: 30, widths: [18, 24, 30, 36], props: { sub: 'wall', doors: 0, countertop: false, open: true, shelves: 2 } }),
   { type: 'floating-shelf', cat: 'cabinets', name: 'Floating shelf', kind: 'shelf', mount: 'wall', z: 58, w: 36, d: 9, h: 1.75, widths: [24, 36, 48], limits: { w: [12, 96], d: [5, 14], h: [1, 3] }, props: { color: 'oak' } },
+  { type: 'cup-shelf', cat: 'cabinets', name: 'Cup shelf (with mugs)', kind: 'shelf', mount: 'wall', z: 52, w: 30, d: 7, h: 6, widths: [24, 30, 36], limits: { w: [12, 72], d: [5, 10], h: [5, 8] }, props: { color: 'oak', cups: 5, cupColor: '#f4f1ea' } },
 
   // ---------- Countertops ----------
   { type: 'counter-slab', cat: 'countertops', name: 'Countertop slab', kind: 'counter', mount: 'floor', z: 34.5, w: 48, d: 25, h: 1.5, widths: [24, 36, 48, 72], limits: { w: [6, 144], d: [6, 60], h: [0.5, 4] }, props: { material: 'inherit' } },
@@ -71,8 +83,15 @@ export const CATALOG = [
   { type: 'toaster', cat: 'appliances', name: 'Toaster', kind: 'small', mount: 'counter', z: 36, w: 11, d: 7, h: 8, props: { model: 'toaster', finish: 'stainless' } },
   { type: 'kettle', cat: 'appliances', name: 'Electric kettle', kind: 'small', mount: 'counter', z: 36, w: 7, d: 7, h: 9.5, props: { model: 'kettle', finish: 'stainless' } },
   { type: 'coffee', cat: 'appliances', name: 'Coffee maker', kind: 'small', mount: 'counter', z: 36, w: 9, d: 11, h: 13, props: { model: 'coffee', finish: 'black' } },
+  { type: 'espresso', cat: 'appliances', name: 'Espresso machine', kind: 'small', mount: 'counter', z: 36, w: 13, d: 15, h: 16, props: { model: 'espresso', finish: 'stainless' } },
   { type: 'blender', cat: 'appliances', name: 'Blender', kind: 'small', mount: 'counter', z: 36, w: 7, d: 8, h: 16, props: { model: 'blender', finish: 'black' } },
   { type: 'mixer', cat: 'appliances', name: 'Stand mixer', kind: 'small', mount: 'counter', z: 36, w: 9, d: 14, h: 14, props: { model: 'mixer', finish: 'cream' } },
+  { type: 'air-fryer', cat: 'appliances', name: 'Air fryer', kind: 'small', mount: 'counter', z: 36, w: 11, d: 13, h: 13, props: { model: 'airfryer', finish: 'black' } },
+  { type: 'toaster-oven', cat: 'appliances', name: 'Toaster oven', kind: 'small', mount: 'counter', z: 36, w: 18, d: 13, h: 10, props: { model: 'toasteroven', finish: 'stainless' } },
+  { type: 'rice-cooker', cat: 'appliances', name: 'Rice cooker', kind: 'small', mount: 'counter', z: 36, w: 10, d: 11, h: 9, props: { model: 'ricecooker', finish: 'white' } },
+  { type: 'wine-fridge', cat: 'appliances', name: 'Under-counter wine fridge', kind: 'decor', mount: 'floor', z: 0, w: 15, d: 23, h: 34, limits: { w: [12, 24], d: [20, 26], h: [32, 35] }, props: { model: 'winefridge', finish: 'stainless' } },
+  { type: 'fridge-retro', cat: 'appliances', name: 'Retro fridge', kind: 'fridge', mount: 'floor', z: 0, w: 24, d: 28, h: 60, limits: { w: [20, 36], d: [24, 34], h: [50, 72] }, props: { finish: 'pastel-blue', layout: 'top' } },
+  { type: 'range-retro', cat: 'appliances', name: 'Range (coloured)', kind: 'range', mount: 'floor', z: 0, w: 30, d: 26, h: 36, widths: [24, 30, 36], limits: { w: [20, 48], d: [24, 30], h: [34, 38] }, props: { finish: 'sage', fuel: 'gas' } },
 
   // ---------- Tables ----------
   { type: 'table-rect', cat: 'tables', name: 'Rectangular table', kind: 'table', mount: 'floor', z: 0, w: 60, d: 36, h: 30, sizes: [[48, 30], [60, 36], [66, 34], [72, 36]], limits: { w: [24, 96], d: [20, 48], h: [26, 42] }, props: { shape: 'rect', top: 'honey', base: 'white', legs: 'turned', seats: 6 } },
@@ -80,6 +99,12 @@ export const CATALOG = [
   { type: 'table-square', cat: 'tables', name: 'Square table', kind: 'table', mount: 'floor', z: 0, w: 42, d: 42, h: 30, sizes: [[36, 36], [42, 42], [48, 48]], limits: { w: [24, 72], d: [24, 72], h: [26, 42] }, props: { shape: 'rect', top: 'walnut', base: 'black', legs: 'square', seats: 4 } },
   { type: 'table-extend', cat: 'tables', name: 'Extendable table', kind: 'table', mount: 'floor', z: 0, w: 48, d: 34, h: 30, limits: { w: [36, 96], d: [24, 44], h: [26, 42] }, props: { shape: 'rect', top: 'oak', base: 'white', legs: 'square', extendable: true, leaf: 18, extended: false, seats: 6 } },
   { type: 'table-dropleaf', cat: 'tables', name: 'Narrow wall table', kind: 'table', mount: 'floor', z: 0, w: 66, d: 28, h: 30, limits: { w: [36, 96], d: [18, 40], h: [26, 42] }, props: { shape: 'rect', top: 'ash', base: 'black', legs: 'trestle', seats: 6 } },
+  { type: 'table-bistro', cat: 'tables', name: 'Round bistro table (2)', kind: 'table', mount: 'floor', z: 0, w: 30, d: 30, h: 30, limits: { w: [20, 42], d: [20, 42], h: [26, 42] }, props: { shape: 'round', top: 'marble', base: 'black', legs: 'pedestal', seats: 2 } },
+  { type: 'table-tulip', cat: 'tables', name: 'Round marble pedestal table', kind: 'table', mount: 'floor', z: 0, w: 42, d: 42, h: 30, sizes: [[36, 36], [42, 42], [48, 48]], limits: { w: [24, 72], d: [24, 72], h: [26, 42] }, props: { shape: 'round', top: 'marble', base: 'white', legs: 'pedestal', seats: 4 } },
+  { type: 'table-farmhouse', cat: 'tables', name: 'Farmhouse table', kind: 'table', mount: 'floor', z: 0, w: 84, d: 38, h: 30, limits: { w: [48, 120], d: [28, 48], h: [26, 42] }, props: { shape: 'rect', top: 'smoked-oak', base: 'black', legs: 'turned', seats: 8 } },
+  { type: 'table-trestle', cat: 'tables', name: 'Trestle table, walnut', kind: 'table', mount: 'floor', z: 0, w: 72, d: 36, h: 30, limits: { w: [48, 120], d: [28, 48], h: [26, 42] }, props: { shape: 'rect', top: 'walnut', base: 'walnut', legs: 'trestle', seats: 6 } },
+  { type: 'table-glass', cat: 'tables', name: 'Glass dining table', kind: 'table', mount: 'floor', z: 0, w: 60, d: 36, h: 30, limits: { w: [36, 96], d: [24, 48], h: [26, 42] }, props: { shape: 'rect', top: 'glass', base: 'black', legs: 'square', seats: 6 } },
+  { type: 'table-terrazzo', cat: 'tables', name: 'Terrazzo round table', kind: 'table', mount: 'floor', z: 0, w: 40, d: 40, h: 30, limits: { w: [24, 60], d: [24, 60], h: [26, 42] }, props: { shape: 'round', top: 'terrazzo', base: 'white', legs: 'pedestal', seats: 4 } },
   { type: 'table-counter', cat: 'tables', name: 'Counter-height table', kind: 'table', mount: 'floor', z: 0, w: 54, d: 30, h: 36, limits: { w: [30, 84], d: [20, 42], h: [34, 42] }, props: { shape: 'rect', top: 'walnut', base: 'black', legs: 'square', seats: 6 } },
 
   // ---------- Chairs ----------
@@ -89,6 +114,11 @@ export const CATALOG = [
   { type: 'chair-slim', cat: 'chairs', name: 'Slim space-saver chair', kind: 'chair', mount: 'floor', z: 0, w: 16, d: 16, h: 32, limits: { w: [14, 24], d: [14, 24], h: [28, 44] }, props: { style: 'modern', frame: 'black', seat: 'black' } },
   { type: 'stool', cat: 'chairs', name: 'Backless stool', kind: 'chair', mount: 'floor', z: 0, w: 14, d: 14, h: 18, limits: { w: [12, 20], d: [12, 20], h: [16, 32] }, props: { style: 'stool', frame: 'black', seat: 'oak' } },
   { type: 'bar-stool', cat: 'chairs', name: 'Counter stool', kind: 'chair', mount: 'floor', z: 0, w: 15, d: 15, h: 25, limits: { w: [12, 20], d: [12, 20], h: [20, 32] }, props: { style: 'stool', frame: 'black', seat: 'walnut' } },
+  { type: 'chair-cane', cat: 'chairs', name: 'Cane-back chair', kind: 'chair', mount: 'floor', z: 0, w: 18, d: 19, h: 33, limits: { w: [14, 24], d: [14, 24], h: [28, 44] }, props: { style: 'cane', frame: 'oak', seat: 'oak' } },
+  { type: 'chair-tulip', cat: 'chairs', name: 'Pedestal (tulip) chair', kind: 'chair', mount: 'floor', z: 0, w: 19, d: 20, h: 32, limits: { w: [14, 24], d: [14, 24], h: [28, 44] }, props: { style: 'tulip', frame: 'white', seat: 'white', fabric: 'boucle' } },
+  { type: 'chair-velvet', cat: 'chairs', name: 'Velvet dining chair', kind: 'chair', mount: 'floor', z: 0, w: 19, d: 21, h: 34, limits: { w: [16, 26], d: [16, 26], h: [28, 44] }, props: { style: 'upholstered', frame: 'black', fabric: 'velvet-green' } },
+  { type: 'chair-painted', cat: 'chairs', name: 'Painted Windsor chair', kind: 'chair', mount: 'floor', z: 0, w: 18, d: 18, h: 36, limits: { w: [14, 24], d: [14, 24], h: [28, 44] }, props: { style: 'windsor', frame: 'sage', seat: 'white-oak' } },
+  { type: 'stool-back', cat: 'chairs', name: 'Counter stool with back', kind: 'chair', mount: 'floor', z: 0, w: 16, d: 16, h: 36, limits: { w: [12, 22], d: [12, 22], h: [30, 44] }, props: { style: 'barback', frame: 'black', seat: 'walnut' } },
   { type: 'bench', cat: 'chairs', name: 'Dining bench (seats 3)', kind: 'chair', mount: 'floor', z: 0, w: 56, d: 14, h: 18, limits: { w: [30, 84], d: [11, 20], h: [16, 20] }, props: { style: 'bench', frame: 'white', seat: 'honey', seats: 3 } },
   { type: 'banquette', cat: 'chairs', name: 'Banquette (seats 3)', kind: 'chair', mount: 'floor', z: 0, w: 60, d: 20, h: 34, limits: { w: [36, 120], d: [16, 26], h: [30, 40] }, props: { style: 'banquette', frame: 'white', fabric: 'grey', seats: 3 } },
 
@@ -105,7 +135,31 @@ export const CATALOG = [
   { type: 'buffet', cat: 'storage', name: 'Sideboard / buffet', kind: 'storage', mount: 'floor', z: 0, w: 48, d: 18, h: 34, limits: { w: [24, 84], d: [12, 24], h: [28, 42] }, props: { model: 'buffet', color: 'charcoal', top: 'walnut' } },
   { type: 'slat-divider', cat: 'storage', name: 'Slatted room divider', kind: 'storage', mount: 'floor', z: 0, w: 36, d: 3, h: 96, limits: { w: [12, 96], d: [2, 6], h: [36, 108] }, props: { model: 'slats', color: 'walnut' } },
   { type: 'cart', cat: 'storage', name: 'Rolling kitchen cart', kind: 'storage', mount: 'floor', z: 0, w: 28, d: 18, h: 35, limits: { w: [18, 48], d: [14, 26], h: [30, 38] }, props: { model: 'cart', color: 'white', top: 'honey' } },
+  { type: 'bar-cart', cat: 'storage', name: 'Bar cart (brass)', kind: 'storage', mount: 'floor', z: 0, w: 30, d: 16, h: 33, limits: { w: [18, 40], d: [12, 22], h: [28, 38] }, props: { model: 'cart', color: '#b8934a', top: 'glass' } },
+  { type: 'hutch', cat: 'storage', name: 'Kitchen hutch / dresser', kind: 'storage', mount: 'floor', z: 0, w: 42, d: 18, h: 34, limits: { w: [24, 72], d: [14, 24], h: [28, 42] }, props: { model: 'buffet', color: 'sage', top: 'white-oak' } },
   { type: 'wall-rail', cat: 'storage', name: 'Wall rail with hooks', kind: 'decor', mount: 'wall', z: 50, w: 30, d: 3, h: 4, limits: { w: [12, 60], d: [2, 5], h: [3, 8] }, props: { model: 'rail', finish: 'black' } },
+
+  // ---------- Baskets & bins ----------
+  // Baskets rest on whatever is under them (floor, shelf, counter) and slide into the cubbies of a cube storage shelf.
+  B('basket-cube', 'Woven cube basket 13" (fits cube shelves)', 13, 15, 13, { color: '#c79a5b', handles: 'front' }),
+  B('basket-hyacinth', 'Water hyacinth cube basket 12"', 12, 12, 12, { color: '#a88655', weave: 'chunky', handles: 'sides' }),
+  B('basket-paper', 'Paper rope cube basket 10.5"', 10.5, 10.5, 10.5, { color: '#d8c39a', handles: 'front' }),
+  B('basket-liner', 'Wicker basket with white liner', 13, 13, 11, { color: '#b98a52', handles: 'sides', liner: true }),
+  B('basket-dark', 'Dark rattan basket', 12, 12, 12, { color: '#4a3324', handles: 'front', fill: 'blanket', fillColor: '#e9e4d8' }),
+  B('basket-grey', 'Grey-wash wicker basket', 13, 13, 11, { color: '#9a958c', handles: 'front' }),
+  B('basket-white', 'White wicker basket', 12, 12, 10, { color: '#e6dfcf', handles: 'sides' }),
+  B('basket-pink', 'Pink woven basket', 10, 10, 10, { color: '#d9a38f', handles: 'front' }),
+  B('basket-toys', 'Toy basket (with toys)', 14, 14, 12, { color: '#c79a5b', handles: 'sides', liner: true, fill: 'toys' }),
+  B('basket-shelf', 'Rectangular shelf basket', 15, 10, 8, { color: '#b98a52', handles: 'sides' }),
+  B('basket-lidded', 'Lidded storage basket', 14, 10, 9, { color: '#a88655', weave: 'chunky', handles: 'sides', lid: true }),
+  B('basket-round', 'Round blanket basket', 16, 16, 14, { color: '#a88655', weave: 'chunky', shape: 'round', fill: 'blanket', fillColor: '#c9b8a0' }),
+  B('basket-hamper', 'Laundry hamper with lid', 16, 16, 24, { color: '#c79a5b', shape: 'round', handles: 'none', lid: true }),
+  B('basket-mini', 'Small counter basket', 8, 6, 5, { color: '#c79a5b', handles: 'none' }),
+  { type: 'cubes-2x2', cat: 'baskets', name: 'Cube storage shelf 2 × 2', kind: 'storage', mount: 'floor', z: 0, w: 30, d: 15, h: 30, limits: { w: [20, 80], d: [11, 18], h: [20, 80] }, props: { model: 'cubes', cols: 2, rows: 2, color: 'white' } },
+  { type: 'cubes-4x2', cat: 'baskets', name: 'Cube storage shelf 4 × 2 (low)', kind: 'storage', mount: 'floor', z: 0, w: 58, d: 15, h: 30, limits: { w: [20, 80], d: [11, 18], h: [20, 80] }, props: { model: 'cubes', cols: 4, rows: 2, color: 'oak' } },
+  { type: 'cubes-2x4', cat: 'baskets', name: 'Cube storage shelf 2 × 4 (tall)', kind: 'storage', mount: 'floor', z: 0, w: 30, d: 15, h: 58, limits: { w: [20, 80], d: [11, 18], h: [20, 80] }, props: { model: 'cubes', cols: 2, rows: 4, color: 'white' } },
+  { type: 'cubes-3x3', cat: 'baskets', name: 'Cube storage shelf 3 × 3', kind: 'storage', mount: 'floor', z: 0, w: 44, d: 15, h: 44, limits: { w: [20, 80], d: [11, 18], h: [20, 80] }, props: { model: 'cubes', cols: 3, rows: 3, color: 'white' } },
+  { type: 'cubes-4x4', cat: 'baskets', name: 'Cube storage shelf 4 × 4', kind: 'storage', mount: 'floor', z: 0, w: 58, d: 15, h: 58, limits: { w: [20, 80], d: [11, 18], h: [20, 80] }, props: { model: 'cubes', cols: 4, rows: 4, color: 'walnut' } },
 
   // ---------- Living room ----------
   { type: 'sofa', cat: 'living', name: 'Sofa (3 seats)', kind: 'sofa', mount: 'floor', z: 0, w: 84, d: 36, h: 32, limits: { w: [48, 120], d: [28, 44], h: [26, 38] }, props: { fabric: 'black', legs: 'black', seats: 3, arms: true } },
@@ -119,6 +173,16 @@ export const CATALOG = [
   { type: 'media-console', cat: 'living', name: 'TV / media console', kind: 'storage', mount: 'floor', z: 0, w: 60, d: 16, h: 20, limits: { w: [30, 96], d: [12, 22], h: [14, 30] }, props: { model: 'buffet', color: 'black', top: 'black' } },
   { type: 'tv', cat: 'living', name: 'Wall-mounted TV (65")', kind: 'tv', mount: 'wall', z: 40, w: 57, d: 2.5, h: 33, limits: { w: [24, 90], d: [1, 4], h: [14, 52] }, props: { panel: true } },
   { type: 'bookcase', cat: 'living', name: 'Bookcase', kind: 'storage', mount: 'floor', z: 0, w: 32, d: 12, h: 72, limits: { w: [16, 72], d: [9, 18], h: [30, 96] }, props: { model: 'shelving', color: 'walnut', frame: 'black', shelves: 5 } },
+  { type: 'sofa-velvet', cat: 'living', name: 'Velvet sofa', kind: 'sofa', mount: 'floor', z: 0, w: 80, d: 36, h: 31, limits: { w: [48, 120], d: [28, 44], h: [26, 38] }, props: { fabric: 'velvet-green', legs: 'walnut', seats: 3, arms: true } },
+  { type: 'sofa-boucle', cat: 'living', name: 'Bouclé sofa (no arms)', kind: 'sofa', mount: 'floor', z: 0, w: 76, d: 38, h: 30, limits: { w: [48, 120], d: [28, 44], h: [26, 38] }, props: { fabric: 'boucle', legs: 'white-oak', seats: 3, arms: false } },
+  { type: 'armchair-leather', cat: 'living', name: 'Leather armchair', kind: 'sofa', mount: 'floor', z: 0, w: 31, d: 33, h: 32, limits: { w: [24, 42], d: [26, 40], h: [28, 42] }, props: { fabric: 'cognac', legs: 'black', seats: 1, arms: true } },
+  { type: 'coffee-round', cat: 'living', name: 'Round coffee table', kind: 'furniture', mount: 'floor', z: 0, w: 36, d: 36, h: 16, limits: { w: [20, 54], d: [20, 54], h: [12, 22] }, props: { model: 'coffee-round', top: 'travertine', frame: 'travertine' } },
+  { type: 'console', cat: 'living', name: 'Console table', kind: 'furniture', mount: 'floor', z: 0, w: 48, d: 14, h: 30, limits: { w: [24, 72], d: [10, 20], h: [26, 36] }, props: { model: 'console', top: 'white-oak', frame: 'black' } },
+  { type: 'pouf', cat: 'living', name: 'Round pouf', kind: 'furniture', mount: 'floor', z: 0, w: 20, d: 20, h: 16, limits: { w: [14, 30], d: [14, 30], h: [12, 20] }, props: { model: 'pouf', color: '#c9993b' } },
+  { type: 'fireplace', cat: 'living', name: 'Fireplace', kind: 'decor', mount: 'floor', z: 0, w: 54, d: 14, h: 44, limits: { w: [36, 84], d: [8, 24], h: [30, 60] }, props: { model: 'fireplace', color: 'white', on: true } },
+  { type: 'curtains', cat: 'living', name: 'Curtains (pair)', kind: 'decor', mount: 'wall', z: 6, w: 60, d: 4, h: 86, limits: { w: [24, 144], d: [2, 6], h: [40, 96] }, props: { model: 'curtain', color: '#d8cfbf', finish: 'brass' } },
+  { type: 'wall-bookshelf', cat: 'living', name: 'Wall shelf with books', kind: 'decor', mount: 'wall', z: 54, w: 36, d: 9, h: 11, limits: { w: [12, 72], d: [6, 12], h: [9, 14] }, props: { model: 'bookshelf', color: 'walnut' } },
+  { type: 'plant-tall', cat: 'living', name: 'Tall plant (fig tree)', kind: 'decor', mount: 'floor', z: 0, w: 24, d: 24, h: 72, limits: { w: [12, 40], d: [12, 40], h: [36, 96] }, props: { model: 'plant', color: '#e9e4d8' } },
   { type: 'floor-lamp', cat: 'living', name: 'Floor lamp', kind: 'decor', mount: 'floor', z: 0, w: 14, d: 14, h: 62, limits: { w: [10, 24], d: [10, 24], h: [40, 80] }, props: { model: 'floorlamp', color: '#efe8da', finish: 'black' } },
 
   // ---------- Bedroom ----------
@@ -145,9 +209,17 @@ export const CATALOG = [
   { type: 'knife-block', cat: 'accessories', name: 'Knife block', kind: 'decor', mount: 'counter', z: 36, w: 5, d: 8, h: 10, props: { model: 'knifeblock', color: 'oak' } },
   { type: 'cutting-board', cat: 'accessories', name: 'Cutting board', kind: 'decor', mount: 'counter', z: 36, w: 16, d: 11, h: 1, props: { model: 'board', color: 'walnut' } },
   { type: 'paper-towel', cat: 'accessories', name: 'Paper towel holder', kind: 'decor', mount: 'counter', z: 36, w: 6, d: 6, h: 13, props: { model: 'towel' } },
+  { type: 'paper-towel-wall', cat: 'accessories', name: 'Paper towel holder (wall / under cabinet)', kind: 'decor', mount: 'wall', z: 50, w: 13, d: 6, h: 6, props: { model: 'towel-wall', finish: 'nickel' } },
   { type: 'dish-rack', cat: 'accessories', name: 'Dish rack', kind: 'decor', mount: 'counter', z: 36, w: 17, d: 13, h: 5, props: { model: 'rack', finish: 'nickel' } },
   { type: 'utensil-crock', cat: 'accessories', name: 'Utensil crock', kind: 'decor', mount: 'counter', z: 36, w: 5, d: 5, h: 11, props: { model: 'crock', color: '#e9e4d8' } },
   { type: 'fruit-bowl', cat: 'accessories', name: 'Fruit bowl', kind: 'decor', mount: 'counter', z: 30, w: 12, d: 12, h: 5, props: { model: 'bowl', color: '#c9573c' } },
+  { type: 'canisters', cat: 'accessories', name: 'Canister set (3)', kind: 'decor', mount: 'counter', z: 36, w: 14, d: 5, h: 9, props: { model: 'canisters', color: '#f4f1ea', finish: 'brass' } },
+  { type: 'bread-box', cat: 'accessories', name: 'Bread box', kind: 'decor', mount: 'counter', z: 36, w: 15, d: 9, h: 7, props: { model: 'breadbox', color: 'oak' } },
+  { type: 'spice-rack', cat: 'accessories', name: 'Wall spice rack', kind: 'decor', mount: 'wall', z: 50, w: 16, d: 4, h: 12, props: { model: 'spicerack', color: 'oak' } },
+  { type: 'plate-rack', cat: 'accessories', name: 'Wall plate rack', kind: 'decor', mount: 'wall', z: 54, w: 24, d: 7, h: 18, props: { model: 'platerack', color: 'white-oak', plate: '#f4f1ea' } },
+  { type: 'knife-strip', cat: 'accessories', name: 'Magnetic knife strip', kind: 'decor', mount: 'wall', z: 48, w: 16, d: 2, h: 8, props: { model: 'knifestrip', color: 'walnut' } },
+  { type: 'cookbooks', cat: 'accessories', name: 'Cookbooks', kind: 'decor', mount: 'counter', z: 36, w: 9, d: 8, h: 11, props: { model: 'books', color: 'oak' } },
+  { type: 'soap-dispenser', cat: 'accessories', name: 'Soap & sponge set', kind: 'decor', mount: 'counter', z: 36, w: 6, d: 4, h: 7, props: { model: 'soap', color: '#e9e4d8' } },
   { type: 'trash', cat: 'accessories', name: 'Step trash can', kind: 'decor', mount: 'floor', z: 0, w: 13, d: 16, h: 26, props: { model: 'trash', finish: 'stainless' } },
 
   // ---------- Decorations ----------

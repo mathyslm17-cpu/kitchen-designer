@@ -15,6 +15,18 @@ export const CABINET_FINISHES = [
   { id: 'oak', name: 'Natural oak', color: '#c9a06c', wood: ['#d2ab78', '#a97f4d'] },
   { id: 'walnut', name: 'Walnut', color: '#6b4630', wood: ['#7a5238', '#4a2f1f'] },
   { id: 'birch', name: 'Birch', color: '#e3cda6', wood: ['#e8d5b0', '#c9ac7c'] },
+  { id: 'mint', name: 'Mint', color: '#b9d3c2' },
+  { id: 'olive', name: 'Olive', color: '#6f7352' },
+  { id: 'teal', name: 'Deep teal', color: '#2f5d62' },
+  { id: 'butter', name: 'Butter yellow', color: '#ecd9a0' },
+  { id: 'blush', name: 'Blush pink', color: '#e3c1b8' },
+  { id: 'taupe', name: 'Mushroom taupe', color: '#a39486' },
+  { id: 'burgundy', name: 'Burgundy', color: '#6b2b33' },
+  { id: 'lilac', name: 'Soft lilac', color: '#c3b6cf' },
+  { id: 'white-oak', name: 'White oak', color: '#d8c3a0', wood: ['#dfcba8', '#b9a27c'] },
+  { id: 'smoked-oak', name: 'Smoked oak', color: '#7b6450', wood: ['#86705b', '#5a4637'] },
+  { id: 'cherry', name: 'Cherry', color: '#8e4b32', wood: ['#9a5638', '#6b3523'] },
+  { id: 'maple', name: 'Maple', color: '#e2c08e', wood: ['#e8c998', '#c9a26c'] },
 ]
 
 export const COUNTERTOPS = [
@@ -29,6 +41,14 @@ export const COUNTERTOPS = [
   { id: 'butcher-block', name: 'Butcher block', type: 'Wood', color: '#d49a4c', tex: 'wood', a: '#dba456', b: '#b57a33' },
   { id: 'wood-walnut', name: 'Walnut top', type: 'Wood', color: '#6b4630', tex: 'wood', a: '#7a5238', b: '#4a2f1f' },
   { id: 'concrete', name: 'Polished concrete', type: 'Concrete', color: '#a5a39e', tex: 'concrete', a: '#aeaca7', b: '#8f8d88' },
+  { id: 'calacatta', name: 'Calacatta gold marble', type: 'Marble', color: '#f1eee8', tex: 'marble', a: '#f5f2ec', b: '#b59a64' },
+  { id: 'marble-green', name: 'Verde marble', type: 'Marble', color: '#2f4a3e', tex: 'marble', a: '#2f4a3e', b: '#cfe0d4' },
+  { id: 'soapstone', name: 'Soapstone', type: 'Stone', color: '#4b5052', tex: 'marble', a: '#4b5052', b: '#8f979a' },
+  { id: 'travertine', name: 'Travertine', type: 'Stone', color: '#d9c7a8', tex: 'concrete', a: '#dccbad', b: '#b9a383' },
+  { id: 'terrazzo', name: 'Terrazzo', type: 'Terrazzo', color: '#e7e2d9', tex: 'terrazzo', a: '#ebe6dd', b: '#8d9299' },
+  { id: 'terrazzo-pink', name: 'Pink terrazzo', type: 'Terrazzo', color: '#e8cfc4', tex: 'terrazzo', a: '#ecd5ca', b: '#b9694b' },
+  { id: 'stainless', name: 'Stainless steel', type: 'Metal', color: '#b9bcbf', tex: null },
+  { id: 'quartz-black', name: 'Black quartz', type: 'Quartz', color: '#2a2b2e', tex: 'granite', a: '#2a2b2e', b: '#55585d' },
 ]
 export const COUNTER_EDGES = [
   { id: 'square', name: 'Square' },
@@ -51,6 +71,13 @@ export const FLOORS = [
   { id: 'slate', name: 'Slate tile', color: '#55595d', tex: 'tile', a: '#5a5e62', b: '#3b3e41', tile: 24 },
   { id: 'terracotta', name: 'Terracotta tile', color: '#b8683f', tex: 'tile', a: '#c0703f', b: '#8f5a3c', tile: 16 },
   { id: 'concrete', name: 'Concrete', color: '#9d9b96', tex: 'concrete', a: '#a6a49f', b: '#8a8883', tile: 96 },
+  { id: 'chevron-oak', name: 'Chevron oak', color: '#c29a68', tex: 'chevron', a: '#cba272', b: '#9c7647', tile: 36 },
+  { id: 'chevron-walnut', name: 'Chevron walnut', color: '#6a4934', tex: 'chevron', a: '#74513a', b: '#4a3121', tile: 36 },
+  { id: 'white-oak', name: 'Wide white oak', color: '#d6c2a1', tex: 'planks', a: '#dccaa9', b: '#b6a07d', plankW: 8, tile: 48 },
+  { id: 'terrazzo', name: 'Terrazzo', color: '#e3ded4', tex: 'terrazzo', a: '#e7e2d8', b: '#8d9299', tile: 36 },
+  { id: 'marble-tile', name: 'Marble tile', color: '#ecebe7', tex: 'marble', a: '#efeeea', b: '#9a9ea4', tile: 24 },
+  { id: 'checker-green', name: 'Green & cream checker', color: '#9fae95', tex: 'checker', a: '#efe9da', b: '#4f6b55', tile: 24 },
+  { id: 'carpet', name: 'Soft carpet', color: '#c8bfb2', tex: 'concrete', a: '#ccc3b6', b: '#b3a99b', tile: 24 },
 ]
 
 export const WALL_COLORS = [
@@ -63,6 +90,15 @@ export const WALL_COLORS = [
   { id: 'mustard', name: 'Mustard', color: '#d6b25e' },
   { id: 'charcoal', name: 'Charcoal', color: '#4a4d50' },
   { id: 'navy', name: 'Deep navy', color: '#2f3d55' },
+  { id: 'warm-white', name: 'Warm white', color: '#f2ede2' },
+  { id: 'greige', name: 'Greige', color: '#cfc7ba' },
+  { id: 'terracotta', name: 'Terracotta', color: '#c98a6b' },
+  { id: 'olive', name: 'Olive', color: '#a3a27c' },
+  { id: 'forest', name: 'Forest green', color: '#4a5e4f' },
+  { id: 'mint', name: 'Mint', color: '#cfe2d6' },
+  { id: 'lavender', name: 'Lavender', color: '#d3cbe0' },
+  { id: 'peach', name: 'Peach', color: '#f0d2bd' },
+  { id: 'plum', name: 'Plum', color: '#5b3b4c' },
 ]
 
 export const BACKSPLASHES = [
@@ -73,6 +109,13 @@ export const BACKSPLASHES = [
   { id: 'square-white', name: 'White square tile', color: '#f0efea', tex: 'tile', a: '#f3f2ed', b: '#b9b7b1' },
   { id: 'marble-slab', name: 'Marble slab', color: '#eeeeec', tex: 'marble', a: '#f3f3f1', b: '#8d9299' },
   { id: 'concrete', name: 'Microcement', color: '#a5a39e', tex: 'concrete', a: '#aeaca7', b: '#8f8d88' },
+  { id: 'subway-black', name: 'Black subway tile', color: '#232426', tex: 'subway', a: '#26272a', b: '#9a9c9f' },
+  { id: 'zellige-pink', name: 'Pink zellige', color: '#d9a99a', tex: 'subway', a: '#dcae9f', b: '#f1e6df' },
+  { id: 'zellige-cream', name: 'Cream zellige', color: '#ece3cf', tex: 'subway', a: '#efe6d2', b: '#c9bda4' },
+  { id: 'chevron-white', name: 'White chevron tile', color: '#f0efea', tex: 'chevron', a: '#f3f2ed', b: '#c7c4bd' },
+  { id: 'terracotta', name: 'Terracotta tile', color: '#c0703f', tex: 'tile', a: '#c4774a', b: '#efe6d8' },
+  { id: 'terrazzo', name: 'Terrazzo', color: '#e7e2d9', tex: 'terrazzo', a: '#ebe6dd', b: '#8d9299' },
+  { id: 'checker', name: 'Checker tile', color: '#bdbdbd', tex: 'checker', a: '#f1efe9', b: '#2b2b2d' },
 ]
 
 export const APPLIANCE_FINISHES = [
@@ -81,6 +124,11 @@ export const APPLIANCE_FINISHES = [
   { id: 'white', name: 'White', color: '#f1f1ef', metal: 0.0, rough: 0.35 },
   { id: 'black', name: 'Black', color: '#1c1c1d', metal: 0.1, rough: 0.3 },
   { id: 'cream', name: 'Retro cream', color: '#eadfc6', metal: 0.0, rough: 0.3 },
+  { id: 'sage', name: 'Sage green', color: '#9aab93', metal: 0.05, rough: 0.3 },
+  { id: 'navy', name: 'Navy', color: '#2c3a55', metal: 0.1, rough: 0.3 },
+  { id: 'red', name: 'Retro red', color: '#b23a32', metal: 0.05, rough: 0.28 },
+  { id: 'pastel-blue', name: 'Pastel blue', color: '#a9c4d6', metal: 0.05, rough: 0.3 },
+  { id: 'copper', name: 'Copper', color: '#b46a47', metal: 0.9, rough: 0.28 },
 ]
 
 export const METALS = [
@@ -89,6 +137,8 @@ export const METALS = [
   { id: 'brass', name: 'Brass', color: '#b8934a', metal: 0.95, rough: 0.3 },
   { id: 'chrome', name: 'Chrome', color: '#dfe2e4', metal: 1.0, rough: 0.08 },
   { id: 'copper', name: 'Copper', color: '#b46a47', metal: 0.95, rough: 0.28 },
+  { id: 'gold', name: 'Polished gold', color: '#d4af5a', metal: 1.0, rough: 0.15 },
+  { id: 'gunmetal', name: 'Gunmetal', color: '#53575c', metal: 0.85, rough: 0.35 },
 ]
 
 export const WOODS = [
@@ -98,7 +148,17 @@ export const WOODS = [
   { id: 'ash', name: 'Pale ash', color: '#e3d5bb', wood: ['#e8dcc4', '#cbb994'] },
   { id: 'white', name: 'Painted white', color: '#f3f2ee' },
   { id: 'black', name: 'Painted black', color: '#222223' },
+  { id: 'white-oak', name: 'White oak', color: '#d8c3a0', wood: ['#dfcba8', '#b9a27c'] },
+  { id: 'cherry', name: 'Cherry', color: '#8e4b32', wood: ['#9a5638', '#6b3523'] },
+  { id: 'smoked-oak', name: 'Smoked oak', color: '#7b6450', wood: ['#86705b', '#5a4637'] },
+  { id: 'sage', name: 'Painted sage', color: '#9aa893' },
+  { id: 'navy', name: 'Painted navy', color: '#2c3a55' },
+  { id: 'red', name: 'Painted red', color: '#a8392f' },
+  { id: 'mustard', name: 'Painted mustard', color: '#d1a447' },
+  { id: 'blush', name: 'Painted blush', color: '#e3c1b8' },
   { id: 'marble', name: 'Marble', color: '#eeeeec', tex: 'marble', a: '#f3f3f1', b: '#8d9299' },
+  { id: 'travertine', name: 'Travertine', color: '#d9c7a8', tex: 'concrete', a: '#dccbad', b: '#b9a383' },
+  { id: 'terrazzo', name: 'Terrazzo', color: '#e7e2d9', tex: 'terrazzo', a: '#ebe6dd', b: '#8d9299' },
   { id: 'glass', name: 'Smoked glass', color: '#6f7b80', glass: true },
 ]
 
@@ -110,6 +170,15 @@ export const FABRICS = [
   { id: 'navy', name: 'Navy', color: '#2f3d55' },
   { id: 'black', name: 'Black leather', color: '#232324' },
   { id: 'tan', name: 'Tan leather', color: '#a8794f' },
+  { id: 'cognac', name: 'Cognac leather', color: '#8a4f2a' },
+  { id: 'boucle', name: 'Cream bouclé', color: '#ece6da' },
+  { id: 'velvet-green', name: 'Emerald velvet', color: '#2e5a45' },
+  { id: 'velvet-blue', name: 'Blue velvet', color: '#34507a' },
+  { id: 'mustard', name: 'Mustard', color: '#c9993b' },
+  { id: 'blush', name: 'Blush', color: '#dcb3a8' },
+  { id: 'terracotta', name: 'Terracotta', color: '#b5654a' },
+  { id: 'charcoal', name: 'Charcoal', color: '#45484c' },
+  { id: 'sage', name: 'Sage', color: '#9aa893' },
 ]
 
 export const SHEENS = [
@@ -245,6 +314,60 @@ const painters = {
         ctx.fillStyle = mix(a, b, r() * 0.08)
         ctx.fillRect(off + j * tw + 1.5, i * rh + 1.5, tw - 3, rh - 3)
       }
+    }
+  },
+  chevron(ctx, S, r, a, b) {
+    // Columns of slanted planks; even columns lean up, odd lean down, so they meet in a V. Tiles seamlessly.
+    const cols = 4, cw = S / cols, ph = S / 16, off = cw * 0.5
+    ctx.fillStyle = mix(a, b, 0.6); ctx.fillRect(0, 0, S, S)
+    for (let c = 0; c < cols; c++) {
+      const x0 = c * cw, up = c % 2 === 0
+      for (let k = -4; k < 20; k++) {
+        const y = k * ph
+        ctx.fillStyle = mix(a, b, r() * 0.45)
+        ctx.beginPath()
+        if (up) { ctx.moveTo(x0, y + off); ctx.lineTo(x0 + cw, y); ctx.lineTo(x0 + cw, y + ph); ctx.lineTo(x0, y + off + ph) }
+        else { ctx.moveTo(x0, y); ctx.lineTo(x0 + cw, y + off); ctx.lineTo(x0 + cw, y + off + ph); ctx.lineTo(x0, y + ph) }
+        ctx.closePath(); ctx.fill()
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 1.2; ctx.stroke()
+      }
+    }
+  },
+  terrazzo(ctx, S, r, a, b) {
+    ctx.fillStyle = a; ctx.fillRect(0, 0, S, S)
+    const chips = [b, mix(a, b, 0.5), '#c9573c', '#3f6a7c', '#e3c27a', '#f7f5f0']
+    for (let i = 0; i < 260; i++) {
+      const cx = r() * S, cy = r() * S, rad = 2 + r() * (i < 40 ? 11 : 5)
+      ctx.fillStyle = chips[Math.floor(r() * chips.length)]
+      const pts = Array.from({ length: 5 }, (_, k) => { const t = (k / 5) * Math.PI * 2 + r() * 0.8; const rr = rad * (0.6 + r() * 0.5); return [Math.cos(t) * rr, Math.sin(t) * rr] })
+      // draw at the wrapped positions too, so chips on an edge continue on the other side
+      for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) {
+        if (cx + dx < -20 || cx + dx > S + 20 || cy + dy < -20 || cy + dy > S + 20) continue
+        ctx.beginPath(); pts.forEach(([px, py], k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, cx + dx + px, cy + dy + py)); ctx.closePath(); ctx.fill()
+      }
+    }
+  },
+  weave(ctx, S, r, a, b) {
+    // Basket weave: strands go over/under in a checker pattern, each strand rounded with light in the middle.
+    const n = 16, c = S / n
+    ctx.fillStyle = b; ctx.fillRect(0, 0, S, S)
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const horiz = (i + j) % 2 === 0
+      const x = i * c, y = j * c
+      const base = mix(a, b, r() * 0.25)
+      const g = horiz ? ctx.createLinearGradient(0, y, 0, y + c) : ctx.createLinearGradient(x, 0, x + c, 0)
+      g.addColorStop(0, mix(base, b, 0.55)); g.addColorStop(0.5, mix(base, '#ffffff', 0.12)); g.addColorStop(1, mix(base, b, 0.6))
+      ctx.fillStyle = g
+      ctx.fillRect(x + (horiz ? 0 : 1), y + (horiz ? 1 : 0), c - (horiz ? 0 : 2), c - (horiz ? 2 : 0))
+      // fibres along the strand
+      ctx.strokeStyle = mix(base, b, 0.5); ctx.globalAlpha = 0.35; ctx.lineWidth = 0.7
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath()
+        if (horiz) { const yy = y + c * (0.25 + k * 0.25); ctx.moveTo(x, yy); ctx.lineTo(x + c, yy + (r() - 0.5)) }
+        else { const xx = x + c * (0.25 + k * 0.25); ctx.moveTo(xx, y); ctx.lineTo(xx + (r() - 0.5), y + c) }
+        ctx.stroke()
+      }
+      ctx.globalAlpha = 1
     }
   },
   rug(ctx, S, r, a, b) {

@@ -272,6 +272,13 @@ export function Thumb({ entry }) {
     body = (<g><rect x="8" y="24" width="56" height="5" rx="1" fill={byId(CABINET_FINISHES, p.color).color} {...s} /></g>)
   } else if (k === 'storage') {
     const col = byId(CABINET_FINISHES, p.color).color
+    if (p.model === 'cubes') {
+      const { sc, x, y } = fit(entry.w, entry.h)
+      const cols = p.cols || 2, rows = p.rows || 2
+      body = (<g transform={`translate(${x} ${y}) scale(${sc})`}><rect width={entry.w} height={entry.h} fill={col} {...s} strokeWidth={1.2 / sc} />
+        {Array.from({ length: cols * rows }, (_, i) => { const cw = (entry.w - 3) / cols, ch = (entry.h - 3) / rows; return <rect key={i} x={1.5 + (i % cols) * cw + 0.4} y={1.5 + Math.floor(i / cols) * ch + 0.4} width={cw - 0.8} height={ch - 0.8} fill={(i * 7) % 3 === 0 ? '#c79a5b' : '#e9e6df'} {...s} strokeWidth={0.8 / sc} /> })}</g>)
+      return <svg className="thumb" viewBox={`0 0 ${W} ${H}`} width={W} height={H}>{body}</svg>
+    }
     body = p.model === 'slats' ? (<g>{Array.from({ length: 9 }, (_, i) => <rect key={i} x={20 + i * 4} y="5" width="2" height="44" fill={col} stroke="none" />)}</g>)
       : p.model === 'shelving' ? (<g><path d="M22 5v44M50 5v44" {...s} />{[10, 21, 32, 43].map((y) => <rect key={y} x="22" y={y} width="28" height="3" fill={col} {...s} />)}</g>)
         : p.model === 'wardrobe' ? (<g><rect x="16" y="4" width="40" height="44" fill={col} {...s} /><path d="M36 4v44M33 24v6M39 24v6" {...s} /></g>)
@@ -279,6 +286,18 @@ export function Thumb({ entry }) {
         : (<g><rect x="10" y="18" width="52" height="24" rx="1" fill={col} {...s} /><rect x="8" y="15" width="56" height="3.5" fill="#6b4630" {...s} /><path d="M27 18v24M45 18v24M14 42v6M58 42v6" {...s} /></g>)
   } else {
     const m = p.model
+    if (m === 'basket') {
+      const { sc, x, y } = fit(entry.w, entry.h + (p.lid ? 1.5 : 0), 10)
+      const W2 = entry.w, H2 = entry.h
+      body = (<g transform={`translate(${x} ${y + (p.lid ? 1.5 * sc : 0)}) scale(${sc})`} strokeWidth={1.1 / sc}>
+        {p.shape === 'round' ? <path d={`M0 0 H${W2} L${W2 * 0.92} ${H2} H${W2 * 0.08} Z`} fill={p.color} {...s} strokeWidth={1.1 / sc} /> : <rect width={W2} height={H2} rx="0.6" fill={p.color} {...s} strokeWidth={1.1 / sc} />}
+        {Array.from({ length: 4 }, (_, i) => <line key={i} x1="0.5" x2={W2 - 0.5} y1={(H2 * (i + 1)) / 5} y2={(H2 * (i + 1)) / 5} stroke="rgba(0,0,0,0.25)" strokeWidth={0.7 / sc} />)}
+        {p.liner && <rect x="-0.3" y="0" width={W2 + 0.6} height={H2 * 0.22} fill={p.linerColor || '#f1ede4'} {...s} strokeWidth={0.9 / sc} />}
+        {p.handles === 'front' && <rect x={W2 * 0.35} y={H2 * 0.12} width={W2 * 0.3} height={H2 * 0.09} rx="0.5" fill="#2a1f16" stroke="none" />}
+        {p.lid && <rect x="-0.4" y="-1.5" width={W2 + 0.8} height="1.4" fill={p.color} {...s} strokeWidth={1 / sc} />}
+      </g>)
+      return <svg className="thumb" viewBox={`0 0 ${W} ${H}`} width={W} height={H}>{body}</svg>
+    }
     body = m === 'plant' ? (<g><path d="M30 36h12l-2 13h-8z" fill={p.color} {...s} /><path d="M36 36c-2-12-12-14-14-22 8 0 13 6 14 14 1-10 6-18 14-20 0 10-6 18-14 28z" fill="#5c8d53" {...s} /></g>)
       : m === 'bowl' ? (<g><path d="M18 26h36a18 14 0 01-36 0z" fill={p.color} {...s} /><circle cx="30" cy="22" r="5" fill="#e8c53a" {...s} /><circle cx="41" cy="21" r="5" fill="#d9822b" {...s} /></g>)
         : m === 'frame' ? (<g><rect x="20" y="8" width="32" height="38" fill="#f1ede4" {...s} strokeWidth="2.4" /><rect x="27" y="17" width="18" height="16" fill={p.art} stroke="none" /></g>)
