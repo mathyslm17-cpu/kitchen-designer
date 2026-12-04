@@ -5,6 +5,7 @@ import {
   chairSlots, chairsAt, normDeg, aabb, inBounds, collides, pathClear,
 } from './geometry.js'
 import { buildSpace, insideSpace, defaultHouse, OLD_KITCHEN, KITCHEN_ORIGIN, roomAt, turnBlock, legacyKitchen, wallPieces, sideLine } from './house.js'
+import LAYOUT_B from './layouts/layout-b.json'
 
 export const LS_STATE = 'kd:v9:state'
 const LS_DESIGNS = 'kd:v9:designs'
@@ -258,17 +259,19 @@ function refitKitchen(design, from, repack) {
   return { ...done, house: { ...design.house, rooms }, items: inside(items) }
 }
 
-function seedDesigns() {
+export function seedDesigns() {
   const oldHouse = defaultHouse(OLD_KITCHEN)
-  const a = upgradeKitchen(blankDesign('Layout A — current kitchen', photoItems(oldHouse), oldHouse))
+  const a = upgradeKitchen(blankDesign('Layout A — original kitchen', photoItems(oldHouse), oldHouse))
   const house = a.house
+  // Mathys's own reworked kitchen (src/layouts/layout-b.json, exported from the app); converted if sizes change later
+  const b = upgradeKitchen({ ...structuredClone(LAYOUT_B), id: uid(), name: 'Layout B — my kitchen' })
   const va = viewOf(a, ['kitchen'])
   const bq = suggestBanquette(va)
-  const b = { ...blankDesign('Layout B — banquette for six', bq ? mergeView(a, va, bq.items) : a.items, structuredClone(house)), kitchenFix: KITCHEN_FIX }
+  const c = { ...blankDesign('Layout C — banquette for six', bq ? mergeView(a, va, bq.items) : a.items, structuredClone(house)), kitchenFix: KITCHEN_FIX }
   const rd = suggestDining(va)
-  const c = { ...blankDesign('Layout C — freestanding table for six', rd ? mergeView(a, va, rd.items) : a.items, structuredClone(house)), kitchenFix: KITCHEN_FIX }
+  const d = { ...blankDesign('Layout D — freestanding table for six', rd ? mergeView(a, va, rd.items) : a.items, structuredClone(house)), kitchenFix: KITCHEN_FIX }
   const now = Date.now()
-  return [a, b, c].map((d, i) => ({ id: d.id, name: d.name, updatedAt: now - i, data: structuredClone(d), versions: [] }))
+  return [a, b, c, d].map((x, i) => ({ id: x.id, name: x.name, updatedAt: now - i, data: structuredClone(x), versions: [] }))
 }
 
 /** A one-room kitchen design (v2) becomes a whole-house design: the old room is the kitchen. */
